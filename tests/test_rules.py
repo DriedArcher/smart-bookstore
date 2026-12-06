@@ -10,7 +10,7 @@ from smartbookstore import config
 from smartbookstore.llm import LLMClient
 from smartbookstore.models import BookstoreError
 from tests.helpers import FakeFace, loginAs, makeCustomer, newController, startFakeOllama
-
+from smartbookstore.filestore import FileStore
 
 def buy(c, bookId=1, qty=1):
     c.addToCart(bookId, qty)
@@ -114,6 +114,107 @@ class PromotionRules(unittest.TestCase):
         bid = self.c.catalog.addBook(title="Exactly", author="Nobody", category="Literature", year=2000, price=200)
         self.assertIsNone(buy(self.c, bid).promotedTo)
 
+class CartRules(unittest.TestCase):
+    def setUp(self):
+        self.c = newController()
+        makeCustomer(self.c, "cara", 100)
+        loginAs(self.c, "cara")
+
+    def test_change_quantity_updates_the_line(self):
+        self.c.addToCart(1, 1)
+        self.c.setCartQuantity(1, 4)
+        self.assertEqual(self.c.session.cart.quantityOf(1), 4)
+
+    def test_change_quantity_rejects_zero_and_missing_lines(self):
+        self.c.addToCart(1, 1)
+        with self.assertRaises(BookstoreError):
+            self.c.setCartQuantity(1, 0)
+        with self.assertRaises(BookstoreError):
+            self.c.setCartQuantity(2, 1)
+
+    def test_cannot_add_more_than_stock(self):
+        self.c.orders.inventory.setStock(1, 3)
+        self.c.addToCart(1, 2)
+        with self.assertRaises(BookstoreError) as ctx:
+            self.c.addToCart(1, 2)
+        self.assertIn("Only 3 copies", str(ctx.exception))
+        self.assertEqual(self.c.session.cart.quantityOf(1), 2)
+
+    def test_change_quantity_above_stock_is_rejected(self):
+        self.c.orders.inventory.setStock(1, 3)
+        self.c.addToCart(1, 1)
+        with self.assertRaises(BookstoreError):
+            self.c.setCartQuantity(1, 4)
+        self.assertEqual(self.c.session.cart.quantityOf(1), 1)
+
+    def test_book_without_a_stock_line_starts_with_default_copies(self):
+        self.assertEqual(self.c.orders.inventory.getStock(1), 20)
+        with self.assertRaises(BookstoreError):
+            self.c.addToCart(1, 21)
+
+
+class CheckoutStockRules(unittest.TestCase):
+    def setUp(self):
+        self.c = newController()
+        makeCustomer(self.c, "sam", 1000)
+        loginAs(self.c, "sam")
+
+    def test_paid_order_lowers_stock(self):
+        self.c.orders.inventory.setStock(1, 5)
+        self.c.addToCart(1, 2)
+        self.assertEqual(self.c.checkout().status, "PAID")
+        self.assertEqual(self.c.orders.inventory.getStock(1), 3)
+
+    def test_stock_gone_by_checkout_blocks_order_and_charges_nothing(self):
+        self.c.orders.inventory.setStock(1, 5)
+        self.c.addToCart(1, 4)
+        self.c.orders.inventory.setStock(1, 2)
+        before = self.c.refreshUser().balance()
+        with self.assertRaises(BookstoreError):
+            self.c.checkout()
+        self.assertEqual(self.c.refreshUser().balance(), before)
+        self.assertEqual(FileStore.readLines("orders.txt"), [])
+        self.assertEqual(self.c.orders.inventory.getStock(1), 2)
+
+    def test_rejected_order_keeps_stock(self):
+        makeCustomer(self.c, "poor", 1)
+        loginAs(self.c, "poor")
+        self.c.orders.inventory.setStock(13, 5)
+        self.c.addToCart(13, 2)
+        self.assertEqual(self.c.checkout().status, "FINED")
+        self.assertEqual(self.c.orders.inventory.getStock(13), 5)
+
+
+class AuditLogRules(unittest.TestCase):
+    def setUp(self):
+        self.c = newController()
+
+    def test_each_rejected_order_gets_one_fine_record(self):
+        makeCustomer(self.c, "low", 12)
+        loginAs(self.c, "low")
+        self.c.addToCart(13, 2)
+        r = self.c.checkout()
+        fines = FileStore.readLines("fines.txt")
+        self.assertEqual(len(fines), 1)
+        self.assertEqual(fines[0][2], str(r.orderId))
+        self.assertEqual(float(fines[0][3]), 1.0)
+
+    def test_paid_order_writes_no_fine(self):
+        makeCustomer(self.c, "ok", 100)
+        loginAs(self.c, "ok")
+        self.c.addToCart(1, 1)
+        self.c.checkout()
+        self.assertEqual(FileStore.readLines("fines.txt"), [])
+
+    def test_promotion_is_logged_with_its_reason(self):
+        makeCustomer(self.c, "rich", 1000)
+        loginAs(self.c, "rich")
+        bid = self.c.catalog.addBook(title="Gold Bar", author="Nobody", category="Literature", year=2000, price=250)
+        self.c.addToCart(bid, 1)
+        self.assertEqual(self.c.checkout().promotedTo, "VC")
+        log = FileStore.readLines("promotion_log.txt")
+        self.assertEqual(len(log), 1)
+        self.assertEqual(log[0][2:5], ["RC", "VC", "AMOUNT"])
 
 class CommentRules(unittest.TestCase):
     def setUp(self):

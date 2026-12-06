@@ -102,7 +102,16 @@ class SystemController:
         book = self.catalog.getBook(bookId)
         if book is None:
             raise BookstoreError("No such book.")
+        self.orders.inventory.checkAvailability(book, self.session.cart.quantityOf(bookId) + quantity)
         self.session.cart.addItem(book, quantity)
+
+    def setCartQuantity(self, bookId, quantity):
+        self.require("cart")
+        book = self.catalog.getBook(bookId)
+        if book is None:
+            raise BookstoreError("No such book.")
+        self.orders.inventory.checkAvailability(book, quantity)
+        self.session.cart.setQuantity(bookId, quantity)
 
     def removeFromCart(self, bookId):
         self.session.cart.removeItem(bookId)
