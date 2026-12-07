@@ -2,10 +2,13 @@ from . import config
 from .filestore import FileStore
 from .models import PAID, REJECTED, RC, VC, BookstoreError
 from .users import today
+from .inventory import InventoryManager
 
 ORDERS = "orders.txt"
 ORDER_ITEMS = "order_items.txt"
 BROWSE_LOG = "browse_log.txt"
+FINES = "fines.txt"
+PROMOTION_LOG = "promotion_log.txt"
 
 
 class Cart:
@@ -19,7 +22,18 @@ class Cart:
             self.items[book.bookId][1] += quantity
         else:
             self.items[book.bookId] = [book, quantity]
+    def setQuantity(self, bookId, quantity):
+        bookId = int(bookId)
+        if bookId not in self.items:
+            raise BookstoreError("That book is not in your cart.")
+        if quantity <= 0:
+            raise BookstoreError("Quantity must be above 0. Use remove to delete a line.")
+        self.items[bookId][1] = quantity
 
+    def quantityOf(self, bookId):
+        entry = self.items.get(int(bookId))
+        return entry[1] if entry else 0
+    
     def removeItem(self, bookId):
         self.items.pop(int(bookId), None)
 
@@ -42,8 +56,10 @@ class PromotionManager:
         if u is None or u.type != RC:
             return u.type if u else None
         count, spent = self.users.getPurchaseStats(userId)
-        if count > config.PURCHASE_COUNT_LIMIT or spent > config.SPEND_LIMIT:
+        reason = "COUNT" if count > config.PURCHASE_COUNT_LIMIT else "AMOUNT" if spent > config.SPEND_LIMIT else None
+        if reason:
             self.users.setType(userId, VC)
+            FileStore.appendLine(PROMOTION_LOG, [FileStore.nextId(PROMOTION_LOG), userId, RC, VC, reason, today()])
             return VC
         return RC
 
@@ -65,10 +81,11 @@ class CheckoutResult:
 
 
 class OrderManager:
-    def __init__(self, users, catalog, promotions):
+    def __init__(self, users, catalog, promotions, inventory=None):
         self.users = users
         self.catalog = catalog
         self.promotions = promotions
+        self.inventory = inventory or InventoryManager()
 
     def computePrice(self, user, cart):
         subtotal = cart.getSubtotal()
@@ -94,11 +111,13 @@ class OrderManager:
             if self.catalog.getBook(bookId) is None:
                 cart.removeItem(bookId)
                 raise BookstoreError("A book in your cart is no longer in the store. It was removed, check the cart.")
+        self.inventory.verifyCart(cart)
         pricing = self.computePrice(user, cart)
         total = pricing[2]
         if not user.account.canAfford(total):
             user.account.applyFine()
             oid = self.recordOrder(user, cart, pricing, REJECTED)
+            FileStore.appendLine(FINES, [FileStore.nextId(FINES), user.userId, oid, config.FINE,"INSUFFICIENT_FUNDS", today()])
             suspended = False
             if user.account.isNegative():
                 user.status = "SUSPENDED"
@@ -110,6 +129,7 @@ class OrderManager:
         oid = self.recordOrder(user, cart, pricing, PAID)
         for book, qty in cart.items.values():
             self.catalog.incrementPurchase(book.bookId, qty)
+        self.inventory.reduceStock(cart) #to reduce stock after purchase
         self.users.recordPurchase(user.userId, total)
         before = user.type
         after = self.promotions.evaluatePromotion(user.userId)
