@@ -3,7 +3,7 @@ import sys
 import traceback
 import cv2
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QColor, QImage, QPalette, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QMainWindow, QMessageBox, QPushButton, QStackedWidget, QTableWidget,
@@ -35,6 +35,24 @@ QLabel#muted { color: #5b667a; }
 QLabel#bad { color: #b3261e; font-weight: 600; }
 QLabel#good { color: #1b7a3a; font-weight: 600; }
 QLabel#banner { background: #fff4d6; border: 1px solid #e3c36a; border-radius: 6px; padding: 8px; }
+QFrame#card QLabel { background: transparent; }
+QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QDoubleSpinBox:focus { border: 1px solid #2f5fa7; }
+QTableWidget::item { padding: 4px; }
+QTableWidget { gridline-color: #e3e8f1; alternate-background-color: #f7f9fc; selection-background-color: #dbe6f7; selection-color: #1d2433; }
+QListWidget::item:selected, QTextBrowser { selection-background-color: #dbe6f7; selection-color: #1d2433; }
+QComboBox QAbstractItemView { background: white; color: #1d2433; selection-background-color: #dbe6f7; selection-color: #1d2433; border: 1px solid #c9d1de; }
+QTabWidget::pane { border: 1px solid #d5dbe6; border-radius: 6px; background: white; top: -1px; }
+QTabBar::tab { background: #e6ebf3; color: #1d2433; padding: 8px 16px; border: 1px solid #d5dbe6; border-bottom: none; border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px; }
+QTabBar::tab:selected { background: white; color: #1f3a63; font-weight: 700; }
+QDialog, QMessageBox { background: #ffffff; }
+QMessageBox QLabel { color: #1d2433; background: transparent; font-size: 14px; min-width: 360px; }
+QMessageBox QPushButton, QDialogButtonBox QPushButton { min-width: 88px; }
+QToolTip { background: #1f3a63; color: #ffffff; border: 1px solid #1f3a63; padding: 5px; }
+QScrollBar:vertical { background: #eef1f6; width: 12px; margin: 0; }
+QScrollBar::handle:vertical { background: #b7c2d6; border-radius: 6px; min-height: 28px; }
+QScrollBar:horizontal { background: #eef1f6; height: 12px; margin: 0; }
+QScrollBar::handle:horizontal { background: #b7c2d6; border-radius: 6px; min-width: 28px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 """
 
 
@@ -135,6 +153,7 @@ def label(text="", name=None, wrap=False):
 
 def makeTable(headers, stretch=0):
     t = QTableWidget(0, len(headers))
+    t.setAlternatingRowColors(True)
     t.setHorizontalHeaderLabels(headers)
     t.setEditTriggers(QAbstractItemView.NoEditTriggers)
     t.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -1028,9 +1047,9 @@ class AdminPage(QWidget):
         ll = QHBoxLayout(lists)
         self.noOrder, self.toOrder = QListWidget(), QListWidget()
         v1, v2 = QVBoxLayout(), QVBoxLayout()
-        v1.addWidget(label("No-order list (3+ ratings, average below 2)", "h2"))
+        v1.addWidget(label("No-order list (more than 3 ratings, average below 2)", "h2"))
         v1.addWidget(self.noOrder)
-        v2.addWidget(label("To-order list (3+ ratings, average above 4)", "h2"))
+        v2.addWidget(label("To-order list (more than 3 ratings, average above 4)", "h2"))
         v2.addWidget(self.toOrder)
         ll.addLayout(v1)
         ll.addLayout(v2)
@@ -1215,12 +1234,32 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
+def lightPalette():
+    p = QPalette()
+    roles = {
+        QPalette.Window: "#f4f6fa", QPalette.WindowText: "#1d2433", QPalette.Base: "#ffffff",
+        QPalette.AlternateBase: "#f7f9fc", QPalette.Text: "#1d2433", QPalette.Button: "#e6ebf3",
+        QPalette.ButtonText: "#1d2433", QPalette.Highlight: "#3a6ab0", QPalette.HighlightedText: "#ffffff",
+        QPalette.ToolTipBase: "#1f3a63", QPalette.ToolTipText: "#ffffff", QPalette.PlaceholderText: "#7b8599",
+        QPalette.Link: "#2f5fa7",
+    }
+    for role, code in roles.items():
+        p.setColor(role, QColor(code))
+    return p
+
+
+def applyTheme(app):
+    app.setStyle("Fusion")
+    app.setPalette(lightPalette())
+    app.setStyleSheet(STYLE)
+
+
 def main():
     from . import seed
     from .controller import SystemController
     seed.seedIfEmpty()
     app = QApplication(sys.argv)
-    app.setStyleSheet(STYLE)
+    applyTheme(app)
     controller = SystemController()
     win = MainWindow(controller)
     win.show()
