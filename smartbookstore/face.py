@@ -1,3 +1,4 @@
+import sys
 import shutil
 import cv2
 import numpy as np
@@ -21,12 +22,24 @@ class FaceRecognizer:
     def detectFace(self, image):
         if image is None:
             return None
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-        boxes = self.detector.detectMultiScale(gray, 1.1, 5, minSize=(60, 60))
+        try:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+            gray = np.ascontiguousarray(gray, dtype=np.uint8)
+            scale = 1.0
+            small = gray
+            if max(gray.shape[:2]) > 800:
+                scale = 800.0 / max(gray.shape[:2])
+                small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            boxes = self.detector.detectMultiScale(small, 1.1, 5, minSize=(60, 60))
+        except cv2.error as e:
+            print("face detector error:", str(e)[:160], file=sys.stderr)
+            return None
         if len(boxes) == 0:
             return None
-        x, y, w, h = max(boxes, key=lambda b: b[2] * b[3])
+        x, y, w, h = (int(v / scale) for v in max(boxes, key=lambda b: b[2] * b[3]))
         crop = gray[y:y + h, x:x + w]
+        if crop.size == 0:
+            return None
         crop = cv2.resize(crop, (config.FACE_SIZE, config.FACE_SIZE))
         return cv2.equalizeHist(crop)
 
