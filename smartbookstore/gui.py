@@ -14,44 +14,57 @@ SYNC = False
 _ACTIVE = []
 
 STYLE = """
-QWidget { font-size: 14px; color: #1d2433; }
-QMainWindow, QStackedWidget > QWidget { background: #f4f6fa; }
-QFrame#nav { background: #1f3a63; }
-QFrame#nav QLabel { color: white; }
-QFrame#nav QPushButton { background: transparent; color: #dbe6f7; border: none; padding: 8px 14px; font-weight: 600; }
-QFrame#nav QPushButton:hover { background: #2c4d80; }
-QFrame#nav QPushButton:checked { background: #3a6ab0; color: white; }
-QFrame#card { background: white; border: 1px solid #d5dbe6; border-radius: 10px; }
-QPushButton { background: #2f5fa7; color: white; border: none; border-radius: 6px; padding: 7px 14px; font-weight: 600; }
-QPushButton:hover { background: #3a70c2; }
-QPushButton:disabled { background: #a9b4c6; }
-QPushButton[flat="true"] { background: #e6ebf3; color: #1d2433; }
+QWidget { font-size: 14px; color: #1b1b1b; }
+QMainWindow, QStackedWidget > QWidget { background: #faf8f4; }
+QFrame#card { background: white; border: 1px solid #e4dfd5; border-radius: 12px; }
+QPushButton { background: #1c5d4f; color: white; border: none; border-radius: 8px; padding: 9px 16px; font-weight: 600; }
+QPushButton:hover { background: #247a67; }
+QPushButton:disabled { background: #b5bfba; }
+QPushButton[flat="true"] { background: #efeae0; color: #1b1b1b; }
 QLineEdit, QTextEdit, QComboBox, QDoubleSpinBox, QTableWidget, QTextBrowser, QListWidget {
-    background: white; border: 1px solid #c9d1de; border-radius: 6px; padding: 4px; }
-QHeaderView::section { background: #e6ebf3; border: none; padding: 6px; font-weight: 700; }
+    background: white; border: 1px solid #d9d3c7; border-radius: 6px; padding: 4px; }
+QHeaderView::section { background: #efeae0; border: none; padding: 6px; font-weight: 700; }
 QLabel#h1 { font-size: 22px; font-weight: 800; }
 QLabel#h2 { font-size: 16px; font-weight: 700; }
-QLabel#muted { color: #5b667a; }
+QLabel#muted { color: #6b6b6b; }
 QLabel#bad { color: #b3261e; font-weight: 600; }
 QLabel#good { color: #1b7a3a; font-weight: 600; }
+QLabel#promo { background: #1c5d4f; color: white; padding: 7px; font-weight: 600; }
+QFrame#nav { background: white; border-bottom: 1px solid #e4dfd5; }
+QFrame#nav QLabel { color: #1b1b1b; background: transparent; }
+QLabel#brand { font-size: 21px; font-weight: 800; color: #1c5d4f; padding-right: 18px; }
+QFrame#nav QPushButton { background: transparent; color: #1b1b1b; border: none; border-bottom: 3px solid transparent; border-radius: 0; padding: 12px 14px; font-weight: 600; }
+QFrame#nav QPushButton:hover { color: #1c5d4f; background: #f4f1ea; }
+QFrame#nav QPushButton:checked { color: #1c5d4f; border-bottom: 3px solid #1c5d4f; background: transparent; }
+QFrame#hero { background: #1c5d4f; border-radius: 14px; }
+QFrame#hero QLabel { color: white; background: transparent; }
+QLabel#heroTitle { font-size: 30px; font-weight: 800; }
+QFrame#hero QLineEdit { background: white; color: #1b1b1b; border: none; border-radius: 8px; padding: 10px; }
+QFrame#hero QPushButton { background: #f2b84b; color: #1b1b1b; }
+QFrame#hero QPushButton:hover { background: #f6c76d; }
+QFrame#brandPanel { background: #1c5d4f; border-top-left-radius: 14px; border-bottom-left-radius: 14px; border: none; }
+QFrame#brandPanel QLabel { color: white; background: transparent; font-size: 14px; }
+QFrame#brandPanel QLabel#brandBig { font-size: 30px; font-weight: 800; }
+QPushButton#link { background: transparent; color: #1c5d4f; padding: 4px 0; font-weight: 700; }
+QPushButton#link:hover { background: transparent; color: #247a67; text-decoration: underline; }
 QLabel#banner { background: #fff4d6; border: 1px solid #e3c36a; border-radius: 6px; padding: 8px; }
 QFrame#card QLabel { background: transparent; }
-QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QDoubleSpinBox:focus { border: 1px solid #2f5fa7; }
+QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QDoubleSpinBox:focus { border: 1px solid #1c5d4f; }
 QTableWidget::item { padding: 4px; }
-QTableWidget { gridline-color: #e3e8f1; alternate-background-color: #f7f9fc; selection-background-color: #dbe6f7; selection-color: #1d2433; }
-QListWidget::item:selected, QTextBrowser { selection-background-color: #dbe6f7; selection-color: #1d2433; }
-QComboBox QAbstractItemView { background: white; color: #1d2433; selection-background-color: #dbe6f7; selection-color: #1d2433; border: 1px solid #c9d1de; }
-QTabWidget::pane { border: 1px solid #d5dbe6; border-radius: 6px; background: white; top: -1px; }
-QTabBar::tab { background: #e6ebf3; color: #1d2433; padding: 8px 16px; border: 1px solid #d5dbe6; border-bottom: none; border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px; }
-QTabBar::tab:selected { background: white; color: #1f3a63; font-weight: 700; }
+QTableWidget { gridline-color: #ece7dc; alternate-background-color: #fbf9f5; selection-background-color: #dcebe6; selection-color: #1b1b1b; }
+QListWidget::item:selected, QTextBrowser { selection-background-color: #dcebe6; selection-color: #1b1b1b; }
+QComboBox QAbstractItemView { background: white; color: #1b1b1b; selection-background-color: #dcebe6; selection-color: #1b1b1b; border: 1px solid #d9d3c7; }
+QTabWidget::pane { border: 1px solid #e4dfd5; border-radius: 6px; background: white; top: -1px; }
+QTabBar::tab { background: #efeae0; color: #1b1b1b; padding: 8px 16px; border: 1px solid #e4dfd5; border-bottom: none; border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px; }
+QTabBar::tab:selected { background: white; color: #1c5d4f; font-weight: 700; }
 QDialog, QMessageBox { background: #ffffff; }
-QMessageBox QLabel { color: #1d2433; background: transparent; font-size: 14px; min-width: 360px; }
+QMessageBox QLabel { color: #1b1b1b; background: transparent; font-size: 14px; min-width: 360px; }
 QMessageBox QPushButton, QDialogButtonBox QPushButton { min-width: 88px; }
-QToolTip { background: #1f3a63; color: #ffffff; border: 1px solid #1f3a63; padding: 5px; }
-QScrollBar:vertical { background: #eef1f6; width: 12px; margin: 0; }
-QScrollBar::handle:vertical { background: #b7c2d6; border-radius: 6px; min-height: 28px; }
-QScrollBar:horizontal { background: #eef1f6; height: 12px; margin: 0; }
-QScrollBar::handle:horizontal { background: #b7c2d6; border-radius: 6px; min-width: 28px; }
+QToolTip { background: #1c5d4f; color: #ffffff; border: 1px solid #1c5d4f; padding: 5px; }
+QScrollBar:vertical { background: #f1ede4; width: 12px; margin: 0; }
+QScrollBar::handle:vertical { background: #cfc8b8; border-radius: 6px; min-height: 28px; }
+QScrollBar:horizontal { background: #f1ede4; height: 12px; margin: 0; }
+QScrollBar::handle:horizontal { background: #cfc8b8; border-radius: 6px; min-width: 28px; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 """
 
@@ -422,48 +435,79 @@ class LoginPage(QWidget):
         super().__init__()
         self.win = win
         self.c = win.c
-        root = QHBoxLayout(self)
-        root.setContentsMargins(40, 30, 40, 30)
-        left = QVBoxLayout()
-        left.addWidget(label("Sign in", "h1"))
-        left.addWidget(label("Registered customers and the super user sign in with a face or voice sample.", "muted", True))
-        self.cam = CameraWidget(self.c.face.detector)
-        left.addWidget(self.cam)
-        self.status = label("", "muted", True)
-        left.addWidget(self.status)
-        left.addStretch()
-        root.addLayout(left)
-        right = QVBoxLayout()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(30, 24, 30, 24)
+        outer.addStretch()
+        row = QHBoxLayout()
+        row.addStretch()
+        card = QFrame()
+        card.setObjectName("card")
+        card.setFixedWidth(1000)
+        cl = QHBoxLayout(card)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+        brand = QFrame()
+        brand.setObjectName("brandPanel")
+        brand.setFixedWidth(300)
+        bl = QVBoxLayout(brand)
+        bl.setContentsMargins(28, 36, 28, 36)
+        bl.addWidget(label("Smart Bookstore", "brandBig", True))
+        bl.addWidget(label("Your next favourite book, found by AI.", None, True))
+        bl.addSpacing(20)
+        for t in ("Sign in with your face or voice", "Top 3 picks made for you", "Chat with the store any time",
+                  "Tell us your mood, get a book"):
+            bl.addWidget(label("\u2713  " + t, None, True))
+        bl.addStretch()
+        cl.addWidget(brand)
+        form = QVBoxLayout()
+        form.setContentsMargins(34, 30, 34, 30)
+        form.setSpacing(8)
+        form.addWidget(label("Welcome back", "h1"))
+        form.addWidget(label("Registered customers and the super user sign in with a face or voice sample.", "muted", True))
         self.banner = label("First run: there is no super user yet. Create one to start managing the store.", "banner", True)
         self.btnSetup = QPushButton("Create super user")
         self.btnSetup.clicked.connect(self.setup)
-        right.addWidget(self.banner)
-        right.addWidget(self.btnSetup)
-        right.addSpacing(10)
-        right.addWidget(label("Face", "h2"))
+        form.addWidget(self.banner)
+        form.addWidget(self.btnSetup)
+        self.cam = CameraWidget(self.c.face.detector)
+        form.addWidget(self.cam, 0, Qt.AlignHCenter)
+        self.status = label("", "muted", True)
+        form.addWidget(self.status)
+        cols = QHBoxLayout()
+        cols.setSpacing(18)
+        faceCol = QVBoxLayout()
+        faceCol.addWidget(label("Face", "h2"))
         b1 = QPushButton("Sign in with camera")
         b1.clicked.connect(self.faceCamera)
-        b2 = secondary(QPushButton("Sign in with an image file..."))
+        b2 = secondary(QPushButton("Use an image file..."))
         b2.clicked.connect(self.faceFile)
-        right.addWidget(b1)
-        right.addWidget(b2)
-        right.addSpacing(10)
-        right.addWidget(label("Voice", "h2"))
-        b3 = QPushButton("Sign in with voice (record 3 s)")
+        faceCol.addWidget(b1)
+        faceCol.addWidget(b2)
+        voiceCol = QVBoxLayout()
+        voiceCol.addWidget(label("Voice", "h2"))
+        b3 = QPushButton("Sign in with voice (3 s)")
         b3.clicked.connect(self.voiceMic)
-        b4 = secondary(QPushButton("Sign in with an audio file (.wav)..."))
+        b4 = secondary(QPushButton("Use an audio file (.wav)..."))
         b4.clicked.connect(self.voiceFile)
-        right.addWidget(b3)
-        right.addWidget(b4)
-        right.addSpacing(10)
+        voiceCol.addWidget(b3)
+        voiceCol.addWidget(b4)
+        cols.addLayout(faceCol)
+        cols.addLayout(voiceCol)
+        form.addLayout(cols)
+        form.addSpacing(6)
+        bottom = QHBoxLayout()
         b5 = secondary(QPushButton("Register a new account"))
         b5.clicked.connect(self.register)
         b6 = secondary(QPushButton("Continue as visitor"))
         b6.clicked.connect(lambda: self.win.go("home"))
-        right.addWidget(b5)
-        right.addWidget(b6)
-        right.addStretch()
-        root.addLayout(right)
+        bottom.addWidget(b5)
+        bottom.addWidget(b6)
+        form.addLayout(bottom)
+        cl.addLayout(form, 1)
+        row.addWidget(card)
+        row.addStretch()
+        outer.addLayout(row)
+        outer.addStretch()
 
     def refresh(self):
         setup = self.c.needsSetup()
@@ -528,11 +572,11 @@ class BookCard(QFrame):
         self.setObjectName("card")
         self.win = win
         self.book = book
-        self.setFixedWidth(220)
+        self.setFixedWidth(210)
         lay = QVBoxLayout(self)
         cover = QLabel()
         cover.setAlignment(Qt.AlignCenter)
-        cover.setPixmap(coverPixmap(win.c, book, 160, 220))
+        cover.setPixmap(coverPixmap(win.c, book, 170, 240))
         lay.addWidget(cover)
         t = label(book.title, "h2", True)
         lay.addWidget(t)
@@ -552,9 +596,34 @@ class HomePage(QWidget):
         root = QHBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 20)
         left = QVBoxLayout()
+        left.setSpacing(10)
+        hero = QFrame()
+        hero.setObjectName("hero")
+        hl = QVBoxLayout(hero)
+        hl.setContentsMargins(28, 24, 28, 24)
+        hl.addWidget(label("Find your next great read", "heroTitle", True))
+        hl.addWidget(label("Search the shelves, ask the store assistant, or tell us your mood.", None, True))
+        sr = QHBoxLayout()
+        self.heroSearch = QLineEdit()
+        self.heroSearch.setPlaceholderText("Search by title, author or topic...")
+        self.heroSearch.returnPressed.connect(self.heroGo)
+        heroBtn = QPushButton("Search")
+        heroBtn.clicked.connect(self.heroGo)
+        sr.addWidget(self.heroSearch, 1)
+        sr.addWidget(heroBtn)
+        hl.addLayout(sr)
+        left.addWidget(hero)
+        head = QHBoxLayout()
         self.heading = label("", "h1")
+        head.addWidget(self.heading)
+        head.addStretch()
+        viewAll = QPushButton("View all books")
+        viewAll.setObjectName("link")
+        viewAll.setCursor(Qt.PointingHandCursor)
+        viewAll.clicked.connect(lambda: self.win.go("browse"))
+        head.addWidget(viewAll)
+        left.addLayout(head)
         self.sub = label("", "muted", True)
-        left.addWidget(self.heading)
         left.addWidget(self.sub)
         self.cards = QHBoxLayout()
         left.addLayout(self.cards)
@@ -597,6 +666,15 @@ class HomePage(QWidget):
         for b in self.c.topThree():
             self.cards.addWidget(BookCard(self.win, b))
         self.cards.addStretch()
+
+    def heroGo(self):
+        text = self.heroSearch.text().strip()
+        self.heroSearch.clear()
+        self.win.go("browse")
+        page = self.win.pages["browse"]
+        page.keywords.setText(text)
+        if text:
+            page.search()
 
     def send(self):
         text = self.input.text().strip()
@@ -1147,12 +1225,14 @@ class MainWindow(QMainWindow):
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        promo = label("Smart picks, a store assistant and mood-based recommendations, powered by a free local AI", "promo")
+        promo.setAlignment(Qt.AlignCenter)
+        root.addWidget(promo)
         nav = QFrame()
         nav.setObjectName("nav")
         nl = QHBoxLayout(nav)
         nl.setContentsMargins(12, 4, 12, 4)
-        title = label("Smart Bookstore")
-        title.setStyleSheet("font-size:18px;font-weight:800;color:white;")
+        title = label("Smart Bookstore", "brand")
         nl.addWidget(title)
         self.buttons = {}
         for key, text in [("home", "Home"), ("browse", "Browse"), ("cart", "Cart"), ("account", "Account"),
@@ -1237,11 +1317,11 @@ class MainWindow(QMainWindow):
 def lightPalette():
     p = QPalette()
     roles = {
-        QPalette.Window: "#f4f6fa", QPalette.WindowText: "#1d2433", QPalette.Base: "#ffffff",
-        QPalette.AlternateBase: "#f7f9fc", QPalette.Text: "#1d2433", QPalette.Button: "#e6ebf3",
-        QPalette.ButtonText: "#1d2433", QPalette.Highlight: "#3a6ab0", QPalette.HighlightedText: "#ffffff",
-        QPalette.ToolTipBase: "#1f3a63", QPalette.ToolTipText: "#ffffff", QPalette.PlaceholderText: "#7b8599",
-        QPalette.Link: "#2f5fa7",
+        QPalette.Window: "#faf8f4", QPalette.WindowText: "#1b1b1b", QPalette.Base: "#ffffff",
+        QPalette.AlternateBase: "#fbf9f5", QPalette.Text: "#1b1b1b", QPalette.Button: "#efeae0",
+        QPalette.ButtonText: "#1b1b1b", QPalette.Highlight: "#247a67", QPalette.HighlightedText: "#ffffff",
+        QPalette.ToolTipBase: "#1c5d4f", QPalette.ToolTipText: "#ffffff", QPalette.PlaceholderText: "#7b8599",
+        QPalette.Link: "#1c5d4f",
     }
     for role, code in roles.items():
         p.setColor(role, QColor(code))
