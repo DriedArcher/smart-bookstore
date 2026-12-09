@@ -5,8 +5,8 @@ import cv2
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPalette, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
-                               QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-                               QMainWindow, QMessageBox, QPushButton, QStackedWidget, QTableWidget,
+                               QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+                               QMainWindow, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
 from .models import BookstoreError
 
@@ -49,6 +49,13 @@ QPushButton#link { background: transparent; color: #1c5d4f; padding: 4px 0; font
 QPushButton#link:hover { background: transparent; color: #247a67; text-decoration: underline; }
 QLabel#banner { background: #fff4d6; border: 1px solid #e3c36a; border-radius: 6px; padding: 8px; }
 QFrame#card QLabel { background: transparent; }
+QFrame#tile { background: white; border: 1px solid #ece7dc; border-radius: 10px; }
+QFrame#tile:hover { border: 1px solid #1c5d4f; }
+QFrame#tile QLabel { background: transparent; }
+QLabel#tileTitle { font-size: 14px; font-weight: 700; color: #1b1b1b; }
+QLabel#tileAuthor { color: #6b6b6b; font-size: 12px; }
+QLabel#tilePrice { font-size: 15px; font-weight: 700; color: #1c5d4f; }
+QScrollArea { border: none; background: transparent; }
 QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QDoubleSpinBox:focus { border: 1px solid #1c5d4f; }
 QTableWidget::item { padding: 4px; }
 QTableWidget { gridline-color: #ece7dc; alternate-background-color: #fbf9f5; selection-background-color: #dcebe6; selection-color: #1b1b1b; }
@@ -696,6 +703,45 @@ class HomePage(QWidget):
         runAsync(self, lambda: self.c.chat(text), ok, bad)
 
 
+class BookTile(QFrame):
+    def __init__(self, win, book, match=None):
+        super().__init__()
+        self.setObjectName("tile")
+        self.setCursor(Qt.PointingHandCursor)
+        self.win = win
+        self.book = book
+        self.setFixedSize(190, 376)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 10, 10, 12)
+        lay.setSpacing(4)
+        cover = QLabel()
+        cover.setAlignment(Qt.AlignCenter)
+        cover.setFixedHeight(240)
+        cover.setPixmap(coverPixmap(win.c, book, 168, 240))
+        lay.addWidget(cover)
+        for text, name in ((book.title, "tileTitle"), (book.author, "tileAuthor")):
+            l = label(text, name, True)
+            l.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            lay.addWidget(l)
+        price = label(money(book.price), "tilePrice")
+        price.setAlignment(Qt.AlignCenter)
+        lay.addWidget(price)
+        extra = []
+        if book.ratingCount:
+            extra.append(f"{stars(book.avgRating)} ({book.ratingCount})")
+        if match is not None:
+            extra.append(f"{match * 100:.0f}% match")
+        if extra:
+            e = label("  ".join(extra), "muted")
+            e.setAlignment(Qt.AlignCenter)
+            lay.addWidget(e)
+        lay.addStretch()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.win.openBook(self.book.bookId)
+
+
 class BrowsePage(QWidget):
     def __init__(self, win):
         super().__init__()
@@ -736,10 +782,15 @@ class BrowsePage(QWidget):
         s.addWidget(pic)
         s.addWidget(reset)
         root.addLayout(s)
-        self.table = makeTable(["Title", "Author", "Category", "Year", "Price", "Rating", "Match"], 0)
-        self.table.cellDoubleClicked.connect(lambda *_: self.openSelected())
-        root.addWidget(self.table, 1)
-        self.note = label("Double-click a book to open it.", "muted")
+        self.tiles = []
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.holder = QWidget()
+        self.grid = QGridLayout(self.holder)
+        self.grid.setSpacing(16)
+        self.scroll.setWidget(self.holder)
+        root.addWidget(self.scroll, 1)
+        self.note = label("Click a book to open it.", "muted")
         root.addWidget(self.note)
 
     def refresh(self):
@@ -760,15 +811,27 @@ class BrowsePage(QWidget):
         self.filter()
 
     def show(self, books, matches=None):
-        rows, ids = [], []
-        for b in books:
-            rating = f"{b.avgRating:.1f} ({b.ratingCount})" if b.ratingCount else "-"
-            m = f"{matches[b.bookId] * 100:.0f}%" if matches else ""
-            rows.append([b.title, b.author, b.category, b.year, money(b.price), rating, m])
-            ids.append(b.bookId)
-        fillTable(self.table, rows, ids)
-        self.table.setColumnHidden(6, not matches)
-        self.note.setText(f"{len(books)} book(s). Double-click a book to open it." if books else "No books found.")
+        for t in self.tiles:
+            self.grid.removeWidget(t)
+            t.hide()
+            t.setParent(None)
+            t.deleteLater()
+        self.tiles = [BookTile(self.win, b, matches.get(b.bookId) if matches else None) for b in books]
+        self.layoutTiles()
+        self.note.setText(f"{len(books)} book(s). Click a book to open it." if books else "No books found.")
+
+    def layoutTiles(self):
+        width = self.scroll.viewport().width() or self.width()
+        cols = max(1, (width - 8) // 206)
+        for i, t in enumerate(self.tiles):
+            self.grid.addWidget(t, i // cols, i % cols)
+        rows = (len(self.tiles) + cols - 1) // cols
+        self.grid.setRowStretch(rows, 1)
+        self.grid.setColumnStretch(cols, 1)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.layoutTiles()
 
     def filter(self):
         def years(w):
@@ -810,11 +873,6 @@ class BrowsePage(QWidget):
         self.category.setCurrentIndex(0)
         self.author.setCurrentIndex(0)
         self.filter()
-
-    def openSelected(self):
-        bid = selectedId(self.table)
-        if bid is not None:
-            self.win.openBook(bid)
 
 
 class BookPage(QWidget):

@@ -8,6 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cv2
 import numpy as np
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from smartbookstore import config, gui, seed
 from smartbookstore.controller import SystemController
@@ -90,9 +92,9 @@ class GuiFlow(unittest.TestCase):
         self.win.go("browse")
         browse.keywords.setText("dracula")
         browse.search()
-        self.assertEqual(browse.table.rowCount(), 1)
-        browse.table.selectRow(0)
-        browse.openSelected()
+        self.assertEqual(len(browse.tiles), 1)
+        browse.tiles[0].mousePressEvent(QMouseEvent(QEvent.MouseButtonPress, QPointF(5, 5), QPointF(5, 5),
+                                                    Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
         self.assertEqual(self.win.current, "book")
         book = self.win.pages["book"]
         book.addToCart()
