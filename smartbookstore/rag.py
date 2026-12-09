@@ -70,3 +70,62 @@ class RAGEngine:
             return llm.ask("Answer the question using only this context. Be brief.\nContext:\n" + context +
                            "\nQuestion: " + text)
         return passages[0][1]
+
+
+class BookRAG:
+    CHUNK_WORDS = 140
+    MIN_COVERAGE = 0.4
+
+    def __init__(self):
+        self.cache = {}
+
+    def chunks(self, text):
+        out, cur, n = [], [], 0
+        for para in re.split(r"\n\s*\n", text):
+            words = para.split()
+            if not words:
+                continue
+            if len(words) > self.CHUNK_WORDS * 1.5:
+                if cur:
+                    out.append(" ".join(cur))
+                    cur, n = [], 0
+                for i in range(0, len(words), self.CHUNK_WORDS):
+                    out.append(" ".join(words[i:i + self.CHUNK_WORDS]))
+                continue
+            cur.append(para.strip())
+            n += len(words)
+            if n >= self.CHUNK_WORDS:
+                out.append(" ".join(cur))
+                cur, n = [], 0
+        if cur:
+            out.append(" ".join(cur))
+        return out
+
+    def index(self, key, text):
+        hit = self.cache.get(key)
+        if hit and hit[0] == len(text):
+            return hit[1], hit[2], hit[3]
+        chunks = self.chunks(text)
+        toks = [{stem(w) for w in keywords(c)} for c in chunks]
+        df = {}
+        for t in toks:
+            for w in t:
+                df[w] = df.get(w, 0) + 1
+        self.cache[key] = (len(text), chunks, toks, df)
+        return chunks, toks, df
+
+    def search(self, key, text, question, top=3):
+        q = {stem(w) for w in keywords(question)}
+        if not q or not text.strip():
+            return []
+        chunks, toks, df = self.index(key, text)
+        n = len(chunks)
+        idf = {w: math.log((n + 1) / (df.get(w, 0) + 0.5)) + 1 for w in q}
+        total = sum(idf.values())
+        scored = []
+        for c, t in zip(chunks, toks):
+            hit = sum(idf[w] for w in q if w in t)
+            if hit:
+                scored.append((hit / total, c))
+        scored.sort(key=lambda s: -s[0])
+        return [(s, c) for s, c in scored[:top] if s >= self.MIN_COVERAGE]

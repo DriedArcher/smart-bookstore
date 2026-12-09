@@ -100,6 +100,109 @@ class Catalog(unittest.TestCase):
         self.assertEqual(config.STARTING_BALANCE, 15.0)
 
 
+def giveText(c, bookId, text):
+    book = c.catalog.getBook(bookId)
+    rel = f"books/{bookId}_text.txt"
+    (config.DATA / rel).write_text(text, encoding="utf-8")
+    book.textPath = rel
+    c.catalog.saveBook(book)
+
+
+STORY = ("Captain Ahab nailed a gold doubloon to the mast and promised it to the first sailor who spotted the white whale.\n\n"
+         "Ishmael signed aboard the Pequod because he wanted to see the watery part of the world.\n\n"
+         "Queequeg, a harpooneer from the South Seas, became Ishmael's closest friend aboard the ship.\n\n" * 3)
+
+
+class NameThatQuote(unittest.TestCase):
+    def setUp(self):
+        self.c = newController()
+        makeCustomer(self.c, "cy", 15)
+        giveText(self.c, 1, STORY)
+        giveText(self.c, 2, "It is a truth universally acknowledged, that a single man in possession of a good fortune, "
+                            "must be in want of a wife.\n\nHowever little known the feelings or views of such a man may be.")
+
+    def test_visitor_cannot_search_quotes(self):
+        with self.assertRaises(BookstoreError):
+            self.c.findQuote("it is a truth universally acknowledged")
+
+    def test_exact_quote_ignores_case_and_punctuation(self):
+        loginAs(self.c, "cy")
+        hits = self.c.findQuote("IT IS A TRUTH universally acknowledged -- that a single man")
+        self.assertTrue(hits[0]["exact"])
+        self.assertEqual(hits[0]["book"].bookId, 2)
+        self.assertIn("single man", hits[0]["passage"])
+
+    def test_misremembered_quote_gets_close_match(self):
+        loginAs(self.c, "cy")
+        hits = self.c.findQuote("Ahab nailed a gold doubloon to the mast for the first sailor who spotted the whale")
+        self.assertEqual(hits[0]["book"].bookId, 1)
+
+    def test_unknown_or_short_quote(self):
+        loginAs(self.c, "cy")
+        self.assertEqual(self.c.findQuote("purple elephants danced on the volcano"), [])
+        with self.assertRaises(BookstoreError):
+            self.c.findQuote("hello there")
+
+    def test_no_downloaded_text_gives_clear_error(self):
+        c = newController()
+        makeCustomer(c, "cy", 15)
+        loginAs(c, "cy")
+        with self.assertRaises(BookstoreError) as e:
+            c.findQuote("it is a truth universally acknowledged")
+        self.assertIn("fetch_texts", str(e.exception))
+
+
+class ReadAloud(unittest.TestCase):
+    class Proc:
+        def __init__(self):
+            self.ended = False
+
+        def poll(self):
+            return 0 if self.ended else None
+
+        def terminate(self):
+            self.ended = True
+
+    def make(self, platform, tools):
+        from smartbookstore.tts import Speaker
+        made = []
+
+        def popen(cmd, **kw):
+            made.append(cmd)
+            return self.Proc()
+
+        return Speaker(platform=platform, which=lambda t: f"/bin/{t}" if t in tools else None, popen=popen), made
+
+    def test_mac_uses_say_and_stop_terminates(self):
+        sp, made = self.make("darwin", {"say"})
+        self.assertTrue(sp.available())
+        self.assertTrue(sp.start("Call me Ishmael. Some years ago."))
+        self.assertEqual(made[0][0], "say")
+        self.assertTrue(sp.isSpeaking())
+        sp.stop()
+        self.assertFalse(sp.isSpeaking())
+
+    def test_starting_again_stops_the_previous_one(self):
+        sp, made = self.make("darwin", {"say"})
+        sp.start("first")
+        first = sp.proc
+        sp.start("second")
+        self.assertTrue(first.ended)
+
+    def test_unavailable_when_no_speech_tool(self):
+        sp, made = self.make("linux", set())
+        self.assertFalse(sp.available())
+        self.assertFalse(sp.start("hello"))
+
+    def test_speakable_cuts_at_sentence_and_strips_markup(self):
+        from smartbookstore.tts import speakable
+        text = "_Chapter_ one.   " + "This is a sentence. " * 200
+        out = speakable(text, 300)
+        self.assertLessEqual(len(out), 300)
+        self.assertTrue(out.endswith("."))
+        self.assertNotIn("_", out)
+
+
 class SetCover(unittest.TestCase):
     def test_set_cover_replaces_the_image(self):
         import tempfile

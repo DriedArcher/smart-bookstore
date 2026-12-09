@@ -6,7 +6,8 @@ from .llm import LLMClient
 from .models import BookstoreError, SU, Visitor
 from .moderation import CommentManager, OrderListManager, TabooList, WarningManager
 from .orders import Cart, OrderManager, PromotionManager
-from .rag import RAGEngine
+from .quotes import QuoteFinder
+from .rag import BookRAG, RAGEngine
 from .users import AuthManager, UserManager
 from .voice import VoiceRecognizer
 
@@ -32,6 +33,8 @@ class SystemController:
         self.lists = OrderListManager(self.catalog)
         self.warnings = WarningManager(self.users, self.promotions)
         self.comments = CommentManager(self.users, self.catalog, self.orders, self.taboo, self.warnings, self.lists)
+        self.bookRag = BookRAG()
+        self.quotes = QuoteFinder(self.catalog, self.bookRag)
         self.recommender = Recommender(self.catalog, self.orders)
         self.finance = FinanceReport(self.users, self.catalog)
         self.rag = RAGEngine(self.catalog)
@@ -146,6 +149,10 @@ class SystemController:
     def rejectFunds(self, requestId):
         self.require("admin")
         return self.users.rejectRequest(self.session.user.userId, requestId)
+
+    def findQuote(self, quote):
+        self.require("read")
+        return self.quotes.find(quote)
 
     def readBook(self, bookId):
         self.require("read")

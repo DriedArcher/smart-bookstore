@@ -2,13 +2,14 @@ import html
 import sys
 import traceback
 import cv2
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPoint, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPalette, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QMainWindow, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
 from .models import BookstoreError
+from .tts import Speaker
 
 SYNC = False
 _ACTIVE = []
@@ -703,6 +704,82 @@ class HomePage(QWidget):
         runAsync(self, lambda: self.c.chat(text), ok, bad)
 
 
+class QuoteDialog(QDialog):
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.c = win.c
+        self.hits = []
+        self.setWindowTitle("Name that quote")
+        self.resize(760, 600)
+        lay = QVBoxLayout(self)
+        lay.addWidget(label("Name that quote", "h1"))
+        lay.addWidget(label("Type or paste a line you remember. We search the full text of every book in the store.",
+                            "muted", True))
+        self.input = QTextEdit()
+        self.input.setFixedHeight(80)
+        self.input.setPlaceholderText("It is a truth universally acknowledged...")
+        lay.addWidget(self.input)
+        row = QHBoxLayout()
+        self.go = QPushButton("Find the book")
+        self.go.clicked.connect(self.find)
+        row.addWidget(self.go)
+        row.addStretch()
+        lay.addLayout(row)
+        self.results = QListWidget()
+        self.results.setMaximumHeight(150)
+        self.results.currentRowChanged.connect(self.showPassage)
+        lay.addWidget(self.results)
+        self.passage = QTextBrowser()
+        lay.addWidget(self.passage, 1)
+        row = QHBoxLayout()
+        self.openBtn = QPushButton("Open this book")
+        self.openBtn.clicked.connect(self.openBook)
+        self.openBtn.setEnabled(False)
+        close = secondary(QPushButton("Close"))
+        close.clicked.connect(self.accept)
+        row.addWidget(self.openBtn)
+        row.addStretch()
+        row.addWidget(close)
+        lay.addLayout(row)
+
+    def find(self):
+        quote = self.input.toPlainText().strip()
+        self.go.setEnabled(False)
+        self.results.clear()
+        self.passage.setHtml("<p style='color:#6b6b6b'>Searching the shelves...</p>")
+
+        def ok(hits):
+            self.go.setEnabled(True)
+            self.hits = hits
+            if not hits:
+                self.passage.setHtml("<p>No book matched that quote. Try a longer or different line.</p>")
+                self.openBtn.setEnabled(False)
+                return
+            for h in hits:
+                kind = "exact match" if h["exact"] else "close match"
+                self.results.addItem(f"{h['book'].title} - {h['book'].author}  ({kind})")
+            self.results.setCurrentRow(0)
+
+        def bad(msg):
+            self.go.setEnabled(True)
+            self.passage.setHtml(f"<p>{html.escape(msg)}</p>")
+
+        runAsync(self, lambda: self.c.findQuote(quote), ok, bad)
+
+    def showPassage(self, row):
+        self.openBtn.setEnabled(0 <= row < len(self.hits))
+        if 0 <= row < len(self.hits):
+            self.passage.setPlainText(self.hits[row]["passage"])
+
+    def openBook(self):
+        row = self.results.currentRow()
+        if 0 <= row < len(self.hits):
+            bid = self.hits[row]["book"].bookId
+            self.accept()
+            self.win.openBook(bid)
+
+
 class BookTile(QFrame):
     def __init__(self, win, book, match=None):
         super().__init__()
@@ -775,11 +852,14 @@ class BrowsePage(QWidget):
         b.clicked.connect(self.search)
         pic = secondary(QPushButton("Search by picture..."))
         pic.clicked.connect(self.searchPicture)
+        self.quoteBtn = secondary(QPushButton("Name that quote..."))
+        self.quoteBtn.clicked.connect(lambda: QuoteDialog(self.win).exec())
         reset = secondary(QPushButton("Reset"))
         reset.clicked.connect(self.reset)
         s.addWidget(self.keywords, 1)
         s.addWidget(b)
         s.addWidget(pic)
+        s.addWidget(self.quoteBtn)
         s.addWidget(reset)
         root.addLayout(s)
         self.tiles = []
@@ -794,6 +874,7 @@ class BrowsePage(QWidget):
         root.addWidget(self.note)
 
     def refresh(self):
+        self.quoteBtn.setVisible(self.c.user.canAccess("read"))
         cats, auths = self.c.catalog.categories(), self.c.catalog.authors()
         cc, ca = self.category.currentText(), self.author.currentText()
         self.category.clear()
@@ -876,8 +957,9 @@ class BrowsePage(QWidget):
 
 
 class ReaderDialog(QDialog):
-    def __init__(self, parent, book, text):
+    def __init__(self, parent, book, text, speaker=None):
         super().__init__(parent)
+        self.speaker = speaker or Speaker()
         self.setWindowTitle(f"{book.title} - {book.author}")
         self.resize(820, 680)
         lay = QVBoxLayout(self)
@@ -900,13 +982,36 @@ class ReaderDialog(QDialog):
         bigger = secondary(QPushButton("A+"))
         smaller.clicked.connect(lambda: self.view.zoomOut(1))
         bigger.clicked.connect(lambda: self.view.zoomIn(1))
+        self.listenBtn = QPushButton("Listen")
+        self.listenBtn.clicked.connect(self.listen)
+        self.listenBtn.setVisible(bool(text) and self.speaker.available())
+        self.stopBtn = secondary(QPushButton("Stop"))
+        self.stopBtn.clicked.connect(self.stopListening)
+        self.stopBtn.setVisible(False)
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
         row.addWidget(smaller)
         row.addWidget(bigger)
+        row.addWidget(self.listenBtn)
+        row.addWidget(self.stopBtn)
         row.addStretch()
         row.addWidget(close)
         lay.addLayout(row)
+        self.finished.connect(lambda *_: self.speaker.stop())
+
+    def listen(self):
+        chosen = self.view.textCursor().selectedText().replace("\u2029", "\n")
+        if chosen.strip():
+            text = chosen
+        else:
+            top = self.view.cursorForPosition(QPoint(10, 10)).position()
+            text = self.view.toPlainText()[top:]
+        if self.speaker.start(text):
+            self.stopBtn.setVisible(True)
+
+    def stopListening(self):
+        self.speaker.stop()
+        self.stopBtn.setVisible(False)
 
 
 class BookPage(QWidget):
