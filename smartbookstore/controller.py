@@ -150,15 +150,30 @@ class SystemController:
         self.require("admin")
         return self.users.rejectRequest(self.session.user.userId, requestId)
 
+    def ownsBook(self, bookId):
+        user = self.session.user
+        if not user.canAccess("read"):
+            return False
+        if user.type == SU:
+            return True
+        return self.orders.hasPurchased(user.userId, bookId)
+
     def findQuote(self, quote):
         self.require("read")
-        return self.quotes.find(quote)
+        hits = self.quotes.find(quote)
+        for h in hits:
+            h["owned"] = self.ownsBook(h["book"].bookId)
+            if not h["owned"]:
+                h["passage"] = ""
+        return hits
 
     def readBook(self, bookId):
         self.require("read")
         book = self.catalog.getBook(bookId)
         if book is None:
             raise BookstoreError("No such book.")
+        if not self.ownsBook(bookId):
+            raise BookstoreError("Buy this book to read it.")
         return book, self.catalog.readText(book)
 
     def orderHistory(self):

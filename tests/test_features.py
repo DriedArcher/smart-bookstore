@@ -8,7 +8,7 @@ from smartbookstore import config, seed
 from smartbookstore.filestore import FileStore
 from smartbookstore.llm import LLMClient
 from smartbookstore.models import BookstoreError
-from tests.helpers import loginAs, makeCustomer, newController, startFakeOllama
+from tests.helpers import buyBook, loginAs, makeCustomer, newController, startFakeOllama
 
 
 class FundRequests(unittest.TestCase):
@@ -68,19 +68,38 @@ class FundRequests(unittest.TestCase):
 class ReadingAccess(unittest.TestCase):
     def setUp(self):
         self.c = newController()
-        makeCustomer(self.c, "cy", 15)
+        makeCustomer(self.c, "cy", 50)
         makeCustomer(self.c, "boss", 0, "SU")
 
     def test_visitor_cannot_read(self):
         with self.assertRaises(BookstoreError):
             self.c.readBook(1)
 
-    def test_customer_and_su_can_read(self):
+    def test_customer_must_buy_the_book_first(self):
         loginAs(self.c, "cy")
-        book, text = self.c.readBook(1)
-        self.assertEqual(book.bookId, 1)
+        self.assertFalse(self.c.ownsBook(1))
+        with self.assertRaises(BookstoreError) as e:
+            self.c.readBook(1)
+        self.assertIn("Buy this book", str(e.exception))
+        buyBook(self.c, 1)
+        self.assertTrue(self.c.ownsBook(1))
+        self.assertEqual(self.c.readBook(1)[0].bookId, 1)
+        self.assertFalse(self.c.ownsBook(2))
+        with self.assertRaises(BookstoreError):
+            self.c.readBook(2)
+
+    def test_super_user_can_read_every_book(self):
         loginAs(self.c, "boss")
         self.assertEqual(self.c.readBook(1)[0].bookId, 1)
+        self.assertEqual(self.c.readBook(2)[0].bookId, 2)
+
+    def test_another_customers_purchase_does_not_count(self):
+        makeCustomer(self.c, "dee", 50)
+        loginAs(self.c, "cy")
+        buyBook(self.c, 1)
+        loginAs(self.c, "dee")
+        with self.assertRaises(BookstoreError):
+            self.c.readBook(1)
 
 
 class Catalog(unittest.TestCase):
@@ -116,7 +135,7 @@ STORY = ("Captain Ahab nailed a gold doubloon to the mast and promised it to the
 class NameThatQuote(unittest.TestCase):
     def setUp(self):
         self.c = newController()
-        makeCustomer(self.c, "cy", 15)
+        makeCustomer(self.c, "cy", 50)
         giveText(self.c, 1, STORY)
         giveText(self.c, 2, "It is a truth universally acknowledged, that a single man in possession of a good fortune, "
                             "must be in want of a wife.\n\nHowever little known the feelings or views of such a man may be.")
@@ -125,8 +144,18 @@ class NameThatQuote(unittest.TestCase):
         with self.assertRaises(BookstoreError):
             self.c.findQuote("it is a truth universally acknowledged")
 
+    def test_passage_hidden_until_book_is_bought(self):
+        loginAs(self.c, "cy")
+        hit = self.c.findQuote("it is a truth universally acknowledged")[0]
+        self.assertEqual((hit["book"].bookId, hit["owned"], hit["passage"]), (2, False, ""))
+        buyBook(self.c, 2)
+        hit = self.c.findQuote("it is a truth universally acknowledged")[0]
+        self.assertTrue(hit["owned"])
+        self.assertIn("single man", hit["passage"])
+
     def test_exact_quote_ignores_case_and_punctuation(self):
         loginAs(self.c, "cy")
+        buyBook(self.c, 2)
         hits = self.c.findQuote("IT IS A TRUTH universally acknowledged -- that a single man")
         self.assertTrue(hits[0]["exact"])
         self.assertEqual(hits[0]["book"].bookId, 2)
@@ -134,6 +163,7 @@ class NameThatQuote(unittest.TestCase):
 
     def test_misremembered_quote_gets_close_match(self):
         loginAs(self.c, "cy")
+        buyBook(self.c, 1)
         hits = self.c.findQuote("Ahab nailed a gold doubloon to the mast for the first sailor who spotted the whale")
         self.assertEqual(hits[0]["book"].bookId, 1)
 

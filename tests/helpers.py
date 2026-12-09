@@ -94,3 +94,8 @@ def startFakeOllama():
     srv = HTTPServer(("127.0.0.1", 0), _Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def buyBook(c, bookId):
+    c.addToCart(bookId)
+    return c.checkout()

@@ -770,7 +770,12 @@ class QuoteDialog(QDialog):
     def showPassage(self, row):
         self.openBtn.setEnabled(0 <= row < len(self.hits))
         if 0 <= row < len(self.hits):
-            self.passage.setPlainText(self.hits[row]["passage"])
+            hit = self.hits[row]
+            if hit["owned"]:
+                self.passage.setPlainText(hit["passage"])
+            else:
+                self.passage.setHtml("<p>This line is in <b>" + html.escape(hit["book"].title) +
+                                     "</b>. Buy the book to read the passage.</p>")
 
     def openBook(self):
         row = self.results.currentRow()
@@ -1079,8 +1084,14 @@ class BookPage(QWidget):
         self.status.setVisible(bool(flag) and user.type == "SU")
         self.addBtn.setVisible(user.canAccess("cart"))
         canRead = user.canAccess("read")
-        self.readBtn.setEnabled(canRead)
-        self.readBtn.setText("Read this book" if canRead else "Sign in to read this book")
+        owns = canRead and self.c.ownsBook(book.bookId)
+        self.readBtn.setEnabled(owns)
+        if owns:
+            self.readBtn.setText("Read this book")
+        elif canRead:
+            self.readBtn.setText("Buy this book to read it")
+        else:
+            self.readBtn.setText("Sign in and buy to read")
         self.renderComments(comments)
         return book
 
