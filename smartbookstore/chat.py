@@ -26,6 +26,19 @@ MOOD_CATEGORIES = {
 }
 REQUIRED_LEVEL = {"general": 1, "store": 1, "mood": 1, "account": 2, "savings": 3, "booklists": 4, "finance": 4}
 DENIED = "No information is available for your account."
+OFF_TOPIC = ("I can only help with the books in this store and how the store works. "
+             "Try asking about a title, an author, a category, prices, or tell me what you feel like reading.")
+NOT_CARRIED = "I could not find that in our catalog. Open Browse to see every book we have, or ask me for a recommendation."
+GREETING = ("Hi! I can tell you about the books we have, recommend something for your mood, "
+            "or explain how the store works. What would you like to know?")
+SCOPE_WORDS = set("""book books read reading novel novels author authors writer story stories poem poems poetry genre
+category categories price prices cost cheap cheapest expensive buy bought purchase order orders cart store shop
+bookstore recommend recommendation recommendations suggest rating ratings rated review reviews comment comments stock
+discount vip account balance funds deposit open hours shipping policy policies return refund fine fines warning
+warnings suspended suspend customer customers visitor login register sign mood popular bestseller best top
+available catalog title titles year published""".split())
+GREETINGS = {"hi", "hello", "hey", "yo", "hola", "greetings", "thanks", "thank", "sup"}
+AVAILABILITY = re.compile(r"\b(do you (have|sell|carry|stock)|is there|are there|have you got|is .+ available)\b", re.I)
 
 
 class Recommender:
@@ -176,14 +189,42 @@ class ChatService:
     def permits(self, level, intent):
         return level >= REQUIRED_LEVEL.get(intent, 1)
 
+    def scopeTerms(self):
+        terms = set(SCOPE_WORDS)
+        for b in self.catalog.loadBooks():
+            for field in (b.title, b.author, b.category):
+                terms.update(w for w in re.findall(r"[a-z]+", field.lower()) if len(w) > 3)
+        return terms
+
+    def isGreeting(self, text):
+        words = re.findall(r"[a-z]+", text.lower())
+        return bool(words) and len(words) <= 4 and words[0] in GREETINGS
+
+    def inScope(self, text):
+        words = set(re.findall(r"[a-z]+", text.lower()))
+        words |= {w[:-1] for w in words if w.endswith("s")}
+        return bool(words & self.scopeTerms())
+
+    def catalogPrompt(self, text):
+        lines = [f"- {b.title} by {b.author} ({b.category})" for b in self.catalog.loadBooks()]
+        return ("You are the assistant of a small online bookstore. The store sells ONLY these books:\n" +
+                "\n".join(lines) +
+                "\nRules: talk only about these books and how the store works. Never recommend or describe a book that is "
+                "not in the list; if asked about one, say the store does not carry it. If the question is not about books "
+                "or this store, reply exactly: " + OFF_TOPIC + "\nKeep the answer short.\nQuestion: " + text)
+
     def routeToRagOrLlm(self, text):
         isLocal, passages = self.rag.isLocalQuestion(text)
         if isLocal:
             ans = self.rag.answerFromPassages(text, passages, self.llm)
             return ans + "\n[answered via RAG from local store files]", "RAG"
+        if AVAILABILITY.search(text):
+            return NOT_CARRIED, "RULE"
+        if not self.inScope(text):
+            return OFF_TOPIC, "RULE"
         if not self.llm.isOnline():
             return "The language model is offline right now, and the local store files have no answer for that.", "RULE"
-        return self.llm.ask(text) + "\n[answered by the LLM]", "LLM"
+        return self.llm.ask(self.catalogPrompt(text)) + "\n[answered by the LLM]", "LLM"
 
     def accountAnswer(self, user):
         u = self.users.getUser(user.userId)
@@ -206,6 +247,8 @@ class ChatService:
         text = str(text).strip()
         if not text:
             return ChatReply("", "RULE")
+        if self.isGreeting(text):
+            return ChatReply(GREETING, "RULE")
         intent = self.classifyIntent(text)
         if not self.permits(user.chatLevel(), intent):
             return ChatReply(DENIED, "RULE")

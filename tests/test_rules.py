@@ -65,12 +65,14 @@ class AccountRules(unittest.TestCase):
         with self.assertRaises(BookstoreError):
             self.c.checkout()
 
-    def test_topup_only_for_active_customers(self):
+    def test_customers_cannot_add_funds_directly(self):
         makeCustomer(self.c, "cy", 10)
         loginAs(self.c, "cy")
-        self.assertEqual(self.c.topUp(5), 15.0)
+        self.assertFalse(hasattr(self.c, "topUp"))
+        self.assertEqual(self.c.requestFunds(5), 1)
+        self.assertEqual(self.c.refreshUser().balance(), 10.0)
         with self.assertRaises(BookstoreError):
-            self.c.topUp(-3)
+            self.c.requestFunds(-3)
 
     def test_paid_purchase_updates_balance_counts_and_book(self):
         makeCustomer(self.c, "dee", 20)
@@ -410,7 +412,7 @@ class CatalogRules(unittest.TestCase):
                              description="x|y")
         b = self.c.catalog.getBook(bid)
         self.assertEqual(b.title, "Pipe Title Newline")
-        self.assertEqual(len(self.c.catalog.loadBooks()), 36)
+        self.assertEqual(len(self.c.catalog.loadBooks()), 35)
 
 
 class TopPageRules(unittest.TestCase):
@@ -487,7 +489,7 @@ class ChatRules(unittest.TestCase):
         srv, url = startFakeOllama()
         self.addCleanup(srv.shutdown)
         c = newController(LLMClient(url=url))
-        r = c.chat("What is the capital of France?")
+        r = c.chat("Which book would suit a long train trip?")
         self.assertEqual(r.source, "LLM")
         self.assertIn("Paris.", r.text)
         self.assertIn("answered by the LLM", r.text)
@@ -501,7 +503,7 @@ class ChatRules(unittest.TestCase):
         self.assertIn("CONTEXT-ANSWER", r.text)
 
     def test_offline_llm_gives_clear_message(self):
-        r = self.c.chat("Explain quantum entanglement")
+        r = self.c.chat("Which book would suit a long train trip?")
         self.assertEqual(r.source, "RULE")
         self.assertIn("offline", r.text)
 
@@ -539,7 +541,7 @@ class AuthRules(unittest.TestCase):
 
     def test_registered_user_starts_as_rc_with_balance_and_can_login(self):
         u = self.c.register("quin", ["quin"] * 12)
-        self.assertEqual((u.type, u.balance()), ("RC", 10.0))
+        self.assertEqual((u.type, u.balance()), ("RC", 15.0))
         self.assertEqual(loginAs(self.c, "quin").userId, u.userId)
 
     def test_unknown_face_rejected(self):

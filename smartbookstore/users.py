@@ -6,6 +6,8 @@ from .models import (ACTIVE, SUSPENDED, RC, VC, SU, BookstoreError, Visitor, new
 
 USERS = "users.txt"
 DEPOSITS = "deposits.txt"
+FUND_REQUESTS = "fund_requests.txt"
+PENDING, APPROVED, REJECTED_REQ = "PENDING", "APPROVED", "REJECTED"
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,20}$")
 
 
@@ -102,16 +104,66 @@ class UserManager:
     def _logDeposit(self, userId, suId, amount):
         FileStore.appendLine(DEPOSITS, [FileStore.nextId(DEPOSITS), userId, suId, amount, today()])
 
-    def topUp(self, userId, amount):
+    def requestFunds(self, userId, amount):
         u = self.getUser(userId)
         if u is None or not u.account:
             raise BookstoreError("Only customers have an account.")
         if not u.isActive():
             raise BookstoreError("This account is suspended. Ask the super user to reopen it.")
-        u.account.deposit(amount)
-        self.updateUser(u)
-        self._logDeposit(userId, 0, round(float(amount), 2))
-        return u.account.balance
+        try:
+            amount = round(float(amount), 2)
+        except (TypeError, ValueError):
+            raise BookstoreError("Enter a valid amount.")
+        if amount <= 0:
+            raise BookstoreError("Amount must be above 0.")
+        if amount > config.MAX_FUND_REQUEST:
+            raise BookstoreError(f"You can request at most ${config.MAX_FUND_REQUEST:.0f} at a time.")
+        if any(r[1] == str(userId) and r[3] == PENDING for r in FileStore.readLines(FUND_REQUESTS)):
+            raise BookstoreError("You already have a pending request. Wait for the super user to answer it.")
+        rid = FileStore.nextId(FUND_REQUESTS)
+        FileStore.appendLine(FUND_REQUESTS, [rid, userId, amount, PENDING, now()])
+        return rid
+
+    def requestsFor(self, userId):
+        return [r for r in FileStore.readLines(FUND_REQUESTS) if r[1] == str(userId)]
+
+    def pendingRequests(self):
+        out = []
+        for r in FileStore.readLines(FUND_REQUESTS):
+            if r[3] == PENDING:
+                u = self.getUser(r[1])
+                out.append({"requestId": int(r[0]), "userId": int(r[1]), "username": u.username if u else "?",
+                            "amount": float(r[2]), "date": r[4]})
+        return out
+
+    def _decide(self, suId, requestId, approve):
+        su = self.getUser(suId)
+        if su is None or su.type != SU:
+            raise BookstoreError("Only the super user can answer fund requests.")
+        for r in FileStore.readLines(FUND_REQUESTS):
+            if r[0] == str(requestId):
+                break
+        else:
+            raise BookstoreError("No such request.")
+        if r[3] != PENDING:
+            raise BookstoreError("This request was already answered.")
+        u = self.getUser(r[1])
+        if approve:
+            if u is None or not u.account:
+                raise BookstoreError("No such customer account.")
+            if not u.isActive():
+                raise BookstoreError("This account is suspended. Use reopen with a deposit instead.")
+            u.account.deposit(float(r[2]))
+            self.updateUser(u)
+            self._logDeposit(u.userId, suId, round(float(r[2]), 2))
+        FileStore.replaceLine(FUND_REQUESTS, requestId, [r[0], r[1], r[2], APPROVED if approve else REJECTED_REQ, r[4]])
+        return u.account.balance if approve else None
+
+    def approveRequest(self, suId, requestId):
+        return self._decide(suId, requestId, True)
+
+    def rejectRequest(self, suId, requestId):
+        return self._decide(suId, requestId, False)
 
     def reopenAccount(self, suId, userId, amount):
         su = self.getUser(suId)

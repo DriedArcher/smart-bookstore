@@ -1,6 +1,7 @@
 import json
 import sys
 import urllib.parse
+import ssl
 import urllib.request
 import cv2
 import numpy as np
@@ -9,12 +10,24 @@ from .catalog import BookCatalog
 
 SEARCH = "https://openlibrary.org/search.json?"
 COVER = "https://covers.openlibrary.org/b/id/{}-L.jpg"
+GOOGLE = "https://www.googleapis.com/books/v1/volumes?"
 HEADERS = {"User-Agent": "SmartBookstore/1.0 (class project)"}
+
+
+def sslContext():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+CONTEXT = sslContext()
 
 
 def getBytes(url, timeout=15):
     req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with urllib.request.urlopen(req, timeout=timeout, context=CONTEXT) as r:
         return r.read()
 
 
@@ -27,11 +40,35 @@ def findCoverId(title, author):
     return None
 
 
+def findGoogleCover(title, author):
+    query = urllib.parse.urlencode({"q": f"intitle:{title}+inauthor:{author}", "maxResults": 5, "printType": "books"}, safe=":+")
+    data = json.loads(getBytes(GOOGLE + query))
+    for item in data.get("items", []):
+        links = item.get("volumeInfo", {}).get("imageLinks", {})
+        url = links.get("thumbnail") or links.get("smallThumbnail")
+        if url:
+            return url.replace("http://", "https://").replace("zoom=1", "zoom=0")
+    return None
+
+
+def fetchRaw(book):
+    try:
+        coverId = findCoverId(book.title, book.author)
+        if coverId is not None:
+            raw = getBytes(COVER.format(coverId))
+            img = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if img is not None and min(img.shape[:2]) >= 80:
+                return raw
+    except Exception:
+        pass
+    url = findGoogleCover(book.title, book.author)
+    return getBytes(url) if url else None
+
+
 def downloadCover(book):
-    coverId = findCoverId(book.title, book.author)
-    if coverId is None:
+    raw = fetchRaw(book)
+    if raw is None:
         return False
-    raw = getBytes(COVER.format(coverId))
     img = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
     if img is None or min(img.shape[:2]) < 80:
         return False
@@ -48,6 +85,7 @@ def main():
     seed.seedIfEmpty()
     books = BookCatalog().loadBooks()
     done = 0
+    missing = []
     for b in books:
         try:
             ok = downloadCover(b)
@@ -56,7 +94,14 @@ def main():
             ok = False
         print(("real cover  " if ok else "kept generated  ") + b.title)
         done += 1 if ok else 0
+        if not ok:
+            missing.append(b)
     print(f"\n{done} of {len(books)} books now have a real cover.")
+    if missing:
+        print("\nStill missing a real cover (id, title, author):")
+        for b in missing:
+            print(f"  {b.bookId}  {b.title}  -  {b.author}")
+        print("\nAdd one with: python -m smartbookstore.set_cover <id> <image file>")
 
 
 if __name__ == "__main__":

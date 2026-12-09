@@ -127,11 +127,32 @@ class SystemController:
             self.logout()
         return result
 
-    def topUp(self, amount):
+    def requestFunds(self, amount):
         self.require("account")
-        bal = self.users.topUp(self.session.user.userId, amount)
-        self.refreshUser()
-        return bal
+        return self.users.requestFunds(self.session.user.userId, amount)
+
+    def myFundRequests(self):
+        self.require("account")
+        return self.users.requestsFor(self.session.user.userId)
+
+    def fundRequests(self):
+        self.require("admin")
+        return self.users.pendingRequests()
+
+    def approveFunds(self, requestId):
+        self.require("admin")
+        return self.users.approveRequest(self.session.user.userId, requestId)
+
+    def rejectFunds(self, requestId):
+        self.require("admin")
+        return self.users.rejectRequest(self.session.user.userId, requestId)
+
+    def readBook(self, bookId):
+        self.require("read")
+        book = self.catalog.getBook(bookId)
+        if book is None:
+            raise BookstoreError("No such book.")
+        return book, self.catalog.readText(book)
 
     def orderHistory(self):
         self.require("history")

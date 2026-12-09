@@ -82,6 +82,17 @@ class BookCatalog:
         p = Path(book.coverPath)
         return p if p.is_absolute() else config.DATA / p
 
+    def textFile(self, book):
+        if not book.textPath:
+            return None
+        p = Path(book.textPath)
+        p = p if p.is_absolute() else config.DATA / p
+        return p if p.exists() else None
+
+    def readText(self, book):
+        p = self.textFile(book)
+        return p.read_text(encoding="utf-8", errors="replace") if p else ""
+
     def getBook(self, bookId):
         for b in self.loadBooks():
             if b.bookId == int(bookId):

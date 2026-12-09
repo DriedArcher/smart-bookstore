@@ -875,6 +875,40 @@ class BrowsePage(QWidget):
         self.filter()
 
 
+class ReaderDialog(QDialog):
+    def __init__(self, parent, book, text):
+        super().__init__(parent)
+        self.setWindowTitle(f"{book.title} - {book.author}")
+        self.resize(820, 680)
+        lay = QVBoxLayout(self)
+        lay.addWidget(label(book.title, "h1", True))
+        lay.addWidget(label(f"{book.author} · {book.year}", "muted"))
+        self.view = QTextBrowser()
+        font = self.view.font()
+        font.setFamily("Georgia")
+        font.setPointSize(15)
+        self.view.setFont(font)
+        if text:
+            self.view.setPlainText(text)
+        else:
+            self.view.setHtml(f"<p>{html.escape(book.description)}</p>"
+                              "<p style='color:#6b6b6b'>The full text of this book has not been downloaded yet. "
+                              "Run <b>python -m smartbookstore.fetch_texts</b> to add it.</p>")
+        lay.addWidget(self.view, 1)
+        row = QHBoxLayout()
+        smaller = secondary(QPushButton("A-"))
+        bigger = secondary(QPushButton("A+"))
+        smaller.clicked.connect(lambda: self.view.zoomOut(1))
+        bigger.clicked.connect(lambda: self.view.zoomIn(1))
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        row.addWidget(smaller)
+        row.addWidget(bigger)
+        row.addStretch()
+        row.addWidget(close)
+        lay.addLayout(row)
+
+
 class BookPage(QWidget):
     def __init__(self, win):
         super().__init__()
@@ -887,6 +921,9 @@ class BookPage(QWidget):
         self.cover = QLabel()
         self.cover.setAlignment(Qt.AlignTop)
         left.addWidget(self.cover)
+        self.readBtn = QPushButton("Read this book")
+        self.readBtn.clicked.connect(self.readBook)
+        left.addWidget(self.readBtn)
         self.addBtn = QPushButton("Add to cart")
         self.addBtn.clicked.connect(self.addToCart)
         left.addWidget(self.addBtn)
@@ -936,8 +973,18 @@ class BookPage(QWidget):
         self.status.setText(flag)
         self.status.setVisible(bool(flag) and user.type == "SU")
         self.addBtn.setVisible(user.canAccess("cart"))
+        canRead = user.canAccess("read")
+        self.readBtn.setEnabled(canRead)
+        self.readBtn.setText("Read this book" if canRead else "Sign in to read this book")
         self.renderComments(comments)
         return book
+
+    def readBook(self):
+        def go():
+            book, text = self.c.readBook(self.bookId)
+            ReaderDialog(self, book, text).exec()
+
+        guard(self, go)
 
     def refresh(self):
         if self.bookId is not None:
@@ -1075,12 +1122,17 @@ class AccountPage(QWidget):
         self.amount.setRange(1, 1000)
         self.amount.setValue(10)
         self.amount.setPrefix("$ ")
-        self.add = QPushButton("Add funds")
-        self.add.clicked.connect(self.topUp)
+        self.add = QPushButton("Request funds")
+        self.add.clicked.connect(self.requestFunds)
         row.addWidget(self.amount)
         row.addWidget(self.add)
         row.addStretch()
         root.addLayout(row)
+        self.requestNote = label("The super user has to approve a request before the money reaches your balance.", "muted", True)
+        root.addWidget(self.requestNote)
+        self.requests = makeTable(["Request", "Date", "Amount", "Status"], 0)
+        self.requests.setMaximumHeight(130)
+        root.addWidget(self.requests)
         root.addWidget(label("Order history", "h2"))
         self.table = makeTable(["Order", "Date", "Total", "Result", "Items"], 4)
         root.addWidget(self.table, 1)
@@ -1091,6 +1143,8 @@ class AccountPage(QWidget):
         self.add.setVisible(has)
         self.amount.setVisible(has)
         self.table.setVisible(has)
+        self.requests.setVisible(has)
+        self.requestNote.setVisible(has)
         if not has:
             self.info.setText(f"Signed in as {u.username} ({u.type}). Super users have no shopping account.")
             return
@@ -1101,11 +1155,13 @@ class AccountPage(QWidget):
         rows = [[o["orderId"], o["date"], money(o["total"]), "Paid" if o["result"] == "PAID" else "Cancelled (fined)",
                  o["items"]] for o in self.c.orderHistory()]
         fillTable(self.table, rows)
+        mine = self.c.myFundRequests()
+        fillTable(self.requests, [[r[0], r[4], money(float(r[2])), r[3].title()] for r in reversed(mine)])
 
-    def topUp(self):
+    def requestFunds(self):
         def go():
-            self.c.topUp(self.amount.value())
-            self.win.updateNav()
+            self.c.requestFunds(self.amount.value())
+            QMessageBox.information(self, "Request sent", "Your request was sent to the super user.")
             self.refresh()
 
         guard(self, go)
@@ -1179,6 +1235,21 @@ class AdminPage(QWidget):
         al.addLayout(row)
         tabs.addTab(acc, "Accounts")
 
+        funds = QWidget()
+        fl = QVBoxLayout(funds)
+        self.fundTable = makeTable(["Request", "Customer", "Amount", "Date"], 0)
+        fl.addWidget(self.fundTable, 1)
+        frow = QHBoxLayout()
+        approve = QPushButton("Approve selected")
+        approve.clicked.connect(lambda: self.decideFunds(True))
+        reject = secondary(QPushButton("Reject selected"))
+        reject.clicked.connect(lambda: self.decideFunds(False))
+        frow.addWidget(approve)
+        frow.addWidget(reject)
+        frow.addStretch()
+        fl.addLayout(frow)
+        tabs.addTab(funds, "Fund requests")
+
         lists = QWidget()
         ll = QHBoxLayout(lists)
         self.noOrder, self.toOrder = QListWidget(), QListWidget()
@@ -1210,6 +1281,9 @@ class AdminPage(QWidget):
         cust = self.c.customers()
         fillTable(self.users, [[u.username, u.type, u.status, money(u.balance()), u.purchaseCount,
                                 money(u.totalSpent), u.warningCount] for u in cust], [u.userId for u in cust])
+        reqs = self.c.fundRequests()
+        fillTable(self.fundTable, [[r["requestId"], r["username"], money(r["amount"]), r["date"]] for r in reqs],
+                  [r["requestId"] for r in reqs])
         no, to = self.c.bookLists()
         self.noOrder.clear()
         self.noOrder.addItems([f"{b.title} ({b.avgRating:.1f}, {b.ratingCount} ratings)" for b in no])
@@ -1257,6 +1331,23 @@ class AdminPage(QWidget):
         item = self.tabooList.currentItem()
         if item:
             guard(self, lambda: (self.c.removeTaboo(item.text()), self._refresh()))
+
+    def decideFunds(self, approve):
+        rid = selectedId(self.fundTable)
+        if rid is None:
+            QMessageBox.information(self, "Smart Bookstore", "Select a request first.")
+            return
+
+        def go():
+            if approve:
+                self.c.approveFunds(rid)
+                QMessageBox.information(self, "Smart Bookstore", "Request approved and funds added.")
+            else:
+                self.c.rejectFunds(rid)
+                QMessageBox.information(self, "Smart Bookstore", "Request rejected.")
+            self._refresh()
+
+        guard(self, go)
 
     def reopen(self):
         uid = selectedId(self.users)

@@ -25,7 +25,6 @@ BOOKS = [
     ("Wuthering Heights", "Emily Brontë", "Romance", 1847, 4.59, "A stormy, destructive love story on the Yorkshire moors."),
     ("Persuasion", "Jane Austen", "Romance", 1817, 4.19, "Anne Elliot gets a second chance with the man she once turned down."),
     ("On the Origin of Species", "Charles Darwin", "Science", 1859, 6.49, "Darwin lays out the evidence for evolution by natural selection."),
-    ("Relativity: The Special and General Theory", "Albert Einstein", "Science", 1916, 4.99, "Einstein explains his theories of relativity for a general reader."),
     ("The Time Machine", "H. G. Wells", "Science Fiction", 1895, 2.99, "An inventor travels far into the future and finds a divided humanity."),
     ("The War of the Worlds", "H. G. Wells", "Science Fiction", 1898, 3.49, "Martians invade Victorian England with machines no one can stop."),
     ("Twenty Thousand Leagues Under the Sea", "Jules Verne", "Science Fiction", 1870, 4.99, "Captain Nemo takes his captives on a tour of the ocean in the Nautilus."),
@@ -70,6 +69,21 @@ Technology: The app is a local desktop program. Data is stored in text files. Th
 }
 
 
+RETIRED = {"Relativity: The Special and General Theory"}
+
+
+def removeRetired():
+    rows = FileStore.readLines("books.txt")
+    keep = [r for r in rows if len(r) < 2 or r[1] not in RETIRED]
+    for r in rows:
+        if len(r) > 7 and r[1] in RETIRED:
+            for rel in (r[6], r[7]):
+                if rel and (config.DATA / rel).is_file():
+                    (config.DATA / rel).unlink()
+    if len(keep) != len(rows):
+        FileStore.writeLines("books.txt", keep)
+
+
 def seedIfEmpty():
     FileStore.ensureDirs()
     if not FileStore.readLines("books.txt"):
@@ -77,6 +91,7 @@ def seedIfEmpty():
             rel = f"books/{i}_cover.png"
             makeCover(title, author, config.DATA / rel)
             FileStore.appendLine("books.txt", Book(i, title, author, cat, year, price, rel, "", "NORMAL", 0, 0, desc).toRow())
+    removeRetired()
     if not FileStore.readLines("taboo.txt"):
         for w in TABOO:
             FileStore.appendLine("taboo.txt", [w])

@@ -61,7 +61,7 @@ class GuiFlow(unittest.TestCase):
         self.enroll("boss", 50, "SU")
         self.assertFalse(self.c.needsSetup())
         self.enroll("alex", 120, "RC")
-        self.assertEqual(self.c.users.findByName("alex").balance(), 10.0)
+        self.assertEqual(self.c.users.findByName("alex").balance(), 15.0)
 
         self.signIn(50)
         self.assertEqual(self.win.current, "home")
@@ -111,13 +111,14 @@ class GuiFlow(unittest.TestCase):
         self.assertTrue(cart.checkoutBtn.isEnabled())
         cart.checkout()
         self.assertTrue(any("Order placed" in t for _, t in self.msgs))
-        self.assertAlmostEqual(self.c.user.balance(), 5.51, places=2)
+        self.assertAlmostEqual(self.c.user.balance(), 10.51, places=2)
 
         self.win.go("account")
         self.assertEqual(self.win.pages["account"].table.rowCount(), 1)
         self.win.pages["account"].amount.setValue(20)
-        self.win.pages["account"].topUp()
-        self.assertAlmostEqual(self.c.user.balance(), 25.51, places=2)
+        self.win.pages["account"].requestFunds()
+        self.assertAlmostEqual(self.c.user.balance(), 10.51, places=2)
+        self.assertEqual(self.win.pages["account"].requests.rowCount(), 1)
 
         home = self.win.pages["home"]
         self.win.go("home")
