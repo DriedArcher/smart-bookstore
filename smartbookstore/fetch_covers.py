@@ -7,10 +7,13 @@ import cv2
 import numpy as np
 from . import config, seed
 from .catalog import BookCatalog
+from .gutenberg import IDS
 
 SEARCH = "https://openlibrary.org/search.json?"
 COVER = "https://covers.openlibrary.org/b/id/{}-L.jpg"
 GOOGLE = "https://www.googleapis.com/books/v1/volumes?"
+GUTENBERG = ["https://www.gutenberg.org/cache/epub/{0}/pg{0}.cover.medium.jpg",
+             "https://www.gutenberg.org/cache/epub/{0}/pg{0}.cover.small.jpg"]
 HEADERS = {"User-Agent": "SmartBookstore/1.0 (class project)"}
 
 
@@ -61,8 +64,24 @@ def fetchRaw(book):
                 return raw
     except Exception:
         pass
-    url = findGoogleCover(book.title, book.author)
-    return getBytes(url) if url else None
+    try:
+        url = findGoogleCover(book.title, book.author)
+        if url:
+            raw = getBytes(url)
+            img = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if img is not None and min(img.shape[:2]) >= 80:
+                return raw
+    except Exception:
+        pass
+    gid = IDS.get(book.title)
+    if gid is None:
+        return None
+    for pattern in GUTENBERG:
+        try:
+            return getBytes(pattern.format(gid))
+        except Exception:
+            continue
+    return None
 
 
 def downloadCover(book):

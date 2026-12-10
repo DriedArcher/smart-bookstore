@@ -219,6 +219,32 @@ class ReadAloud(unittest.TestCase):
         sp.start("second")
         self.assertTrue(first.ended)
 
+    SAY_LIST = ("Albert              en_US    # Hello! My name is Albert.\n"
+                "Ava (Premium)       en_US    # Hello! My name is Ava.\n"
+                "Daniel              en_GB    # Hello! My name is Daniel.\n"
+                "Zarvox              en_US    # Hello! My name is Zarvox.\n"
+                "Samantha            en_US    # Hello! My name is Samantha.\n"
+                "Amelie              fr_CA    # Bonjour! Je m'appelle Amelie.\n"
+                "Evan (Enhanced)     en_US    # Hello! My name is Evan.\n")
+
+    def speakerWithVoices(self):
+        from types import SimpleNamespace
+        sp, made = self.make("darwin", {"say"})
+        sp.run = lambda *a, **k: SimpleNamespace(stdout=self.SAY_LIST)
+        return sp, made
+
+    def test_voice_list_prefers_premium_and_skips_novelty_and_foreign(self):
+        sp, _ = self.speakerWithVoices()
+        self.assertEqual(sp.voices(), ["Ava (Premium)", "Evan (Enhanced)", "Daniel", "Samantha"])
+        self.assertTrue(sp.hasNaturalVoice())
+
+    def test_chosen_voice_and_speed_reach_the_say_command(self):
+        sp, made = self.speakerWithVoices()
+        sp.voice = "Ava (Premium)"
+        sp.rate = 150
+        sp.start("Hello there.")
+        self.assertEqual(made[0][:5], ["say", "-v", "Ava (Premium)", "-r", "150"])
+
     def test_unavailable_when_no_speech_tool(self):
         sp, made = self.make("linux", set())
         self.assertFalse(sp.available())
@@ -231,6 +257,61 @@ class ReadAloud(unittest.TestCase):
         self.assertLessEqual(len(out), 300)
         self.assertTrue(out.endswith("."))
         self.assertNotIn("_", out)
+
+
+class PictureSearch(unittest.TestCase):
+    def setUp(self):
+        self.c = newController()
+        self.books = self.c.catalog.loadBooks()
+
+    def cover(self, book):
+        import cv2
+        return cv2.imread(str(config.DATA / book.coverPath))
+
+    def test_finds_the_book_from_edited_pictures(self):
+        import cv2
+        import numpy as np
+        for book in self.books[:8]:
+            img = self.cover(book)
+            h, w = img.shape[:2]
+            bright = cv2.convertScaleAbs(img, alpha=0.85, beta=35)
+            photo = np.full((h + 120, w + 160, 3), (200, 190, 180), np.uint8)
+            photo[60:60 + h, 80:80 + w] = cv2.GaussianBlur(bright, (5, 5), 0)
+            for variant in (img, cv2.resize(img, (w // 2, h // 2)), photo):
+                hits = self.c.catalog.searchImage(variant)
+                self.assertTrue(hits and hits[0][0].bookId == book.bookId, book.title)
+
+    def test_unrelated_pictures_return_nothing(self):
+        import numpy as np
+        noise = np.random.default_rng(3).integers(0, 255, (400, 300, 3), dtype=np.uint8)
+        self.assertEqual(self.c.catalog.searchImage(noise), [])
+        self.assertEqual(self.c.catalog.searchImage(np.full((400, 300, 3), 230, np.uint8)), [])
+
+
+class BundledCovers(unittest.TestCase):
+    def test_every_book_gets_its_real_cover_on_first_run(self):
+        import cv2
+        from smartbookstore import gutenberg
+        c = newController()
+        for b in c.catalog.loadBooks():
+            src = cv2.imread(str(seed.BUNDLED / f"{gutenberg.IDS[b.title]}.jpg"))
+            got = cv2.imread(str(config.DATA / b.coverPath))
+            self.assertIsNotNone(got, b.title)
+            self.assertEqual(got.shape[:2], src.shape[:2], b.title)
+
+    def test_manual_cover_is_not_overwritten_on_next_start(self):
+        import cv2
+        import numpy as np
+        c = newController()
+        b = c.catalog.getBook(1)
+        cv2.imwrite(str(config.DATA / b.coverPath), np.full((40, 30, 3), 90, dtype=np.uint8))
+        seed.seedIfEmpty()
+        self.assertEqual(cv2.imread(str(config.DATA / b.coverPath)).shape[:2], (40, 30))
+
+    def test_every_seed_book_has_a_bundled_cover(self):
+        from smartbookstore import gutenberg
+        for title, *_ in seed.BOOKS:
+            self.assertTrue((seed.BUNDLED / f"{gutenberg.IDS[title]}.jpg").is_file(), title)
 
 
 class SetCover(unittest.TestCase):

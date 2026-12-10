@@ -15,30 +15,63 @@ BROWSE_LOG = "browse_log.txt"
 
 
 class ImageSearcher:
+    ORB_SIZE = 480
+    MIN_INLIERS = 9
+
     def __init__(self):
         self.cache = {}
+        self.local = {}
+        self.orb = cv2.ORB_create(nfeatures=800)
+        self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
 
     def extractFeatures(self, image):
         small = cv2.resize(image, (64, 64))
         hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-        hist = cv2.calcHist([hsv], [0, 1, 2], None, [8, 4, 4], [0, 180, 0, 256, 0, 256]).flatten()
+        hist = cv2.calcHist([hsv], [0, 1], None, [12, 6], [0, 180, 0, 256]).flatten()
         hist = hist / (hist.sum() + 1e-9)
-        thumb = cv2.resize(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (16, 16)).astype(np.float32).flatten()
+        gray = cv2.equalizeHist(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
+        thumb = cv2.resize(gray, (16, 16)).astype(np.float32).flatten()
         thumb = thumb - thumb.mean()
         thumb = thumb / (np.linalg.norm(thumb) + 1e-9)
         hist = hist / (np.linalg.norm(hist) + 1e-9)
         return np.concatenate([hist, thumb]) / np.sqrt(2)
 
-    def _coverVector(self, path):
+    def localFeatures(self, image):
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        scale = self.ORB_SIZE / max(gray.shape[:2])
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        gray = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4, 4)).apply(gray)
+        kps, desc = self.orb.detectAndCompute(gray, None)
+        if desc is None or len(kps) < self.MIN_INLIERS:
+            return None
+        return np.float32([k.pt for k in kps]), desc
+
+    def inliers(self, q, c):
+        if q is None or c is None:
+            return 0
+        pairs = self.matcher.knnMatch(q[1], c[1], k=2)
+        good = [m[0] for m in pairs if len(m) == 2 and m[0].distance < 0.75 * m[1].distance]
+        if len(good) < self.MIN_INLIERS:
+            return 0
+        src = q[0][[m.queryIdx for m in good]].reshape(-1, 1, 2)
+        dst = c[0][[m.trainIdx for m in good]].reshape(-1, 1, 2)
+        _, mask = cv2.findHomography(src, dst, cv2.RANSAC, 6.0)
+        return 0 if mask is None else int(mask.sum())
+
+    def _path(self, path):
         p = Path(path)
         if not p.is_absolute():
             p = config.DATA / p
-        if not p.exists():
+        return p if p.exists() else None
+
+    def _coverVector(self, path):
+        p = self._path(path)
+        if p is None:
             return None
         key = (str(p), p.stat().st_mtime)
         if key not in self.cache:
             img = cv2.imread(str(p))
-            self.cache[key] = None if img is None else self.extractFeatures(img)
+            self.cache[key] = None if img is None else (self.extractFeatures(img), self.localFeatures(img))
         return self.cache[key]
 
     def indexCover(self, bookId, coverPath):
@@ -50,12 +83,16 @@ class ImageSearcher:
         if picture is None:
             raise BookstoreError("Could not read that image.")
         q = self.extractFeatures(picture)
+        ql = self.localFeatures(picture)
         scored = []
         for b in books:
-            v = self._coverVector(b.coverPath)
-            if v is None:
+            entry = self._coverVector(b.coverPath)
+            if entry is None:
                 continue
+            v, lv = entry
             s = float(np.dot(q, v) / (np.linalg.norm(q) * np.linalg.norm(v) + 1e-9))
+            n = self.inliers(ql, lv)
+            s = 0.5 * s + 0.5 * min(1.0, n / 40.0)
             if s >= config.IMAGE_SIM_CUTOFF:
                 scored.append((b, s))
         scored.sort(key=lambda t: t[1], reverse=True)

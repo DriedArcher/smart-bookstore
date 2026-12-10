@@ -2,14 +2,14 @@ import html
 import sys
 import traceback
 import cv2
-from PySide6.QtCore import QPoint, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QPoint, QSettings, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPalette, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QMainWindow, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
 from .models import BookstoreError
-from .tts import Speaker
+from .tts import RATES, Speaker, rankVoice
 
 SYNC = False
 _ACTIVE = []
@@ -383,7 +383,7 @@ class EnrollDialog(QDialog):
                                 "Not enough clear faces. Improve the light and try again.")
 
     def addFaceFiles(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Choose face images", "", "Images (*.png *.jpg *.jpeg *.bmp)")
+        paths, _ = QFileDialog.getOpenFileNames(self, "Choose face images", "", "Images (*.png *.jpg *.jpeg *.jfif *.bmp *.webp *.tif *.tiff)")
         for p in paths:
             img = cv2.imread(p)
             if img is not None:
@@ -987,6 +987,21 @@ class ReaderDialog(QDialog):
         bigger = secondary(QPushButton("A+"))
         smaller.clicked.connect(lambda: self.view.zoomOut(1))
         bigger.clicked.connect(lambda: self.view.zoomIn(1))
+        self.voiceBox = QComboBox()
+        self.speedBox = QComboBox()
+        self.speedBox.addItems(list(RATES))
+        self.speedBox.setCurrentText("Normal")
+        self.speedBox.currentTextChanged.connect(lambda t: setattr(self.speaker, "rate", RATES[t]))
+        self.voiceBox.currentTextChanged.connect(self.pickVoice)
+        names = self.speaker.voices()
+        self.voiceBox.addItems(names)
+        saved = QSettings("SmartBookstore", "reader").value("voice", "")
+        pick = saved if saved in names else (names[0] if names else "")
+        if pick:
+            self.voiceBox.setCurrentText(pick)
+            self.speaker.voice = pick
+        self.voiceBox.setVisible(bool(names))
+        self.speedBox.setVisible(bool(text) and self.speaker.available())
         self.listenBtn = QPushButton("Listen")
         self.listenBtn.clicked.connect(self.listen)
         self.listenBtn.setVisible(bool(text) and self.speaker.available())
@@ -999,10 +1014,22 @@ class ReaderDialog(QDialog):
         row.addWidget(bigger)
         row.addWidget(self.listenBtn)
         row.addWidget(self.stopBtn)
+        row.addWidget(self.voiceBox)
+        row.addWidget(self.speedBox)
         row.addStretch()
         row.addWidget(close)
         lay.addLayout(row)
+        if names and not any(rankVoice(n) < 2 for n in names):
+            tip = label("For a natural voice: System Settings > Accessibility > Spoken Content > System Voice > "
+                        "Manage Voices, then download a Premium voice such as Ava or Zoe. Reopen the reader after.",
+                        "muted", True)
+            lay.addWidget(tip)
         self.finished.connect(lambda *_: self.speaker.stop())
+
+    def pickVoice(self, name):
+        if name:
+            self.speaker.voice = name
+            QSettings("SmartBookstore", "reader").setValue("voice", name)
 
     def listen(self):
         chosen = self.view.textCursor().selectedText().replace("\u2029", "\n")

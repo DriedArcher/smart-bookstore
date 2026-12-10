@@ -1,6 +1,9 @@
+from pathlib import Path
+import cv2
 from . import config
 from .covers import makeCover
 from .filestore import FileStore
+from .gutenberg import IDS
 from .models import Book
 
 BOOKS = [
@@ -84,6 +87,35 @@ def removeRetired():
         FileStore.writeLines("books.txt", keep)
 
 
+BUNDLED = Path(__file__).parent / "assets" / "covers"
+COVER_MARKER = ".bundled_covers"
+
+
+def applyBundledCovers():
+    marker = config.DATA / "books" / COVER_MARKER
+    done = set(marker.read_text(encoding="utf-8").splitlines()) if marker.exists() else set()
+    changed = False
+    for r in FileStore.readLines("books.txt"):
+        book = Book.fromRow(r)
+        gid = IDS.get(book.title)
+        src = BUNDLED / f"{gid}.jpg" if gid else None
+        if book.title in done or src is None or not src.is_file():
+            continue
+        img = cv2.imread(str(src))
+        if img is None:
+            continue
+        h, w = img.shape[:2]
+        if h > 600:
+            img = cv2.resize(img, (int(w * 600 / h), 600), interpolation=cv2.INTER_AREA)
+        dest = config.DATA / book.coverPath
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(dest), img)
+        done.add(book.title)
+        changed = True
+    if changed:
+        marker.write_text("\n".join(sorted(done)), encoding="utf-8")
+
+
 def seedIfEmpty():
     FileStore.ensureDirs()
     if not FileStore.readLines("books.txt"):
@@ -92,6 +124,7 @@ def seedIfEmpty():
             makeCover(title, author, config.DATA / rel)
             FileStore.appendLine("books.txt", Book(i, title, author, cat, year, price, rel, "", "NORMAL", 0, 0, desc).toRow())
     removeRetired()
+    applyBundledCovers()
     if not FileStore.readLines("taboo.txt"):
         for w in TABOO:
             FileStore.appendLine("taboo.txt", [w])
