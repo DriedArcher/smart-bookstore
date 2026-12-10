@@ -12,6 +12,7 @@ python -m smartbookstore
 ```
 - `ultralytics` is optional (only for the experimental YOLO face backend): `pip install ultralytics`.
 - Cover images are bundled; `python -m smartbookstore.fetch_covers` is optional and only refreshes them.
+- Read-aloud needs `say` (macOS), PowerShell (Windows) or `spd-say`/`espeak` (Linux).
 - Without Ollama running, RAG answers still work; LLM fallback replies that the model is offline.
 - First launch seeds 35 books and shows "Create super user": enroll the owner's face and/or voice.
 
