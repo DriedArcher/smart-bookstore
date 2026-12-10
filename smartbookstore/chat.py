@@ -214,7 +214,8 @@ class CatalogQA:
         for b in books:
             name = norm(b.author)
             parts = name.split()
-            if re.search(rf"\b{re.escape(name)}\b", t) or (parts and len(parts[-1]) > 3 and parts[-1] in words):
+            if len(name) > 3 and (re.search(rf"\b{re.escape(name)}\b", t) or
+                                  (parts and len(parts[-1]) > 3 and parts[-1] in words)):
                 hits.append(b)
         return hits
 

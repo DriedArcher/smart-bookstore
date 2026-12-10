@@ -27,7 +27,7 @@ python -m smartbookstore
 - VIP after more than 3 purchases or more than $200 spent.
 - Ratings 1-5, buyers weighted x2; no-order list (3+ ratings, avg < 2), to-order list (3+ ratings, avg > 4).
 - Taboo words masked with `*`; more than 3 blocks the comment and gives the author 1 warning; RC with more than 2 warnings suspended; VC demoted to RC.
-- Chat: RAG first (reply says "answered via RAG"), else Ollama (reply says "LLM"); permissions by role. Mood advisor: tell the chat how you feel ("I feel sad").
+- Chat: RAG first (reply says "Powered by Smart Bookstore RAG"), else Ollama (reply says "LLM"); permissions by role. Mood advisor: tell the chat how you feel ("I feel sad").
 - Search by keyword and by picture (upload a cover image).
 - A book can be bought once; owning it unlocks the reader (chapter list, listen from here, voice and speed) and the My books tab.
 - Creative features: mood advisor, name that quote, read aloud.

@@ -124,7 +124,7 @@ class GuiFlow(unittest.TestCase):
         self.win.go("home")
         home.input.setText("when is the store open")
         home.send()
-        self.assertIn("answered via RAG", home.log.toPlainText())
+        self.assertIn("Powered by Smart Bookstore RAG", home.log.toPlainText())
         home.input.setText("what is the revenue")
         home.send()
         self.assertIn("No information is available", home.log.toPlainText())

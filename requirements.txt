@@ -6,3 +6,4 @@ Pillow
 sounddevice
 certifi
 sentence-transformers
+ultralytics

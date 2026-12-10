@@ -479,7 +479,7 @@ class ChatRules(unittest.TestCase):
         r = self.c.chat("When does the store open?")
         self.assertEqual(r.source, "RAG")
         self.assertIn("9am to 6pm", r.text)
-        self.assertIn("answered via RAG", r.text)
+        self.assertIn("Powered by Smart Bookstore RAG", r.text)
 
     def test_rag_answers_about_catalog(self):
         r = self.c.chat("Do you have Dracula?")
