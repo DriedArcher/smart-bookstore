@@ -203,6 +203,9 @@ def selectedId(t):
         return None
     return t.item(r, 0).data(Qt.UserRole)
 
+def selectedIds(t):
+    rows = sorted({i.row() for i in t.selectedIndexes()})
+    return [t.item(r, 0).data(Qt.UserRole) for r in rows]
 
 def secondary(btn):
     btn.setProperty("flat", True)
