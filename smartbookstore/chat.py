@@ -36,7 +36,9 @@ category categories price prices cost cheap cheapest expensive buy bought purcha
 bookstore recommend recommendation recommendations suggest rating ratings rated review reviews comment comments stock
 discount vip account balance funds deposit open hours shipping policy policies return refund fine fines warning
 warnings suspended suspend customer customers visitor login register sign mood popular bestseller best top
-available catalog title titles year published""".split())
+available catalog title titles year published money afford broke cash pay paid enough""".split())
+NO_MONEY = re.compile(r"\b(no|not enough|dont have|don't have|do not have|without|out of|run out|short on|can'?t afford|cannot afford|broke)\b.*\b(money|funds|cash|balance|credit)\b|\b(afford|broke|insufficient)\b", re.I)
+NO_MONEY_QUERY = "purchase costs more than the account balance fine suspended funds request super user deposit"
 GREETINGS = {"hi", "hello", "hey", "yo", "hola", "greetings", "thanks", "thank", "sup"}
 AVAILABILITY = re.compile(r"\b(do you (have|sell|carry|stock)|is there|are there|have you got|is .+ available)\b", re.I)
 
@@ -339,6 +341,8 @@ class ChatService:
 
     def routeToRagOrLlm(self, text):
         isLocal, passages = self.rag.isLocalQuestion(text)
+        if not isLocal and NO_MONEY.search(text):
+            isLocal, passages = self.rag.isLocalQuestion(NO_MONEY_QUERY)
         if isLocal:
             ans = self.rag.answerFromPassages(text, passages, self.llm)
             return ans + "\n[Powered by Smart Bookstore RAG]", "RAG"

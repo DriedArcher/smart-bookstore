@@ -539,3 +539,14 @@ class KnowledgeBase(unittest.TestCase):
         (kb / seed.KB_MARKER).unlink()
         seed.seedIfEmpty()
         self.assertIn("Nurul Huda", (kb / "team.txt").read_text(encoding="utf-8"))
+
+
+class NoMoneyQuestion(unittest.TestCase):
+    def test_no_money_answers_from_policy(self):
+        c = newController()
+        makeCustomer(c, "poor1", 5, "RC")
+        loginAs(c, "poor1")
+        for q in ("what id i dont have money", "what if I can't afford a book"):
+            r = c.chat(q)
+            self.assertEqual(r.source, "RAG")
+            self.assertIn("fine", r.text.lower())
