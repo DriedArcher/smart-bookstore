@@ -1,23 +1,80 @@
 import sys
 import shutil
+from pathlib import Path
 import cv2
 import numpy as np
 from . import config
 
 
+def yoloAvailable():
+    try:
+        import ultralytics
+        return True
+    except Exception:
+        return False
+
+
+def augment(crop, rng, n):
+    h, w = crop.shape[:2]
+    out = []
+    for _ in range(n):
+        img = crop
+        if rng.random() < 0.5:
+            img = cv2.flip(img, 1)
+        angle = rng.uniform(-9, 9)
+        scale = rng.uniform(0.92, 1.08)
+        m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, scale)
+        m[:, 2] += rng.uniform(-5, 5, 2)
+        img = cv2.warpAffine(img, m, (w, h), borderMode=cv2.BORDER_REPLICATE)
+        img = cv2.convertScaleAbs(img, alpha=rng.uniform(0.8, 1.2), beta=rng.uniform(-18, 18))
+        if rng.random() < 0.3:
+            img = cv2.GaussianBlur(img, (3, 3), 0)
+        out.append(img)
+    return out
+
+
+def unknownSamples(count, size, rng):
+    out = []
+    for i in range(count):
+        kind = i % 3
+        noise = rng.integers(0, 255, (size, size), dtype=np.uint8)
+        if kind == 1:
+            noise = cv2.GaussianBlur(noise, (0, 0), rng.uniform(4, 12))
+            noise = cv2.normalize(noise, None, 0, 255, cv2.NORM_MINMAX)
+        elif kind == 2:
+            x = np.linspace(0, 255, size, dtype=np.float32)
+            grad = np.tile(x, (size, 1)) if rng.random() < 0.5 else np.tile(x[:, None], (1, size))
+            noise = np.clip(grad + rng.normal(0, 25, (size, size)), 0, 255).astype(np.uint8)
+        out.append(noise)
+    return out
+
+
 class FaceRecognizer:
     def __init__(self, backend=None):
         self.backend = backend or config.FACE_BACKEND
+        if self.backend == "yolo" and not yoloAvailable():
+            print("ultralytics is not installed, using the LBPH face recognizer instead.", file=sys.stderr)
+            self.backend = "lbph"
         self.detector = cv2.CascadeClassifier(str(config.ASSETS / "haarcascade_frontalface_default.xml"))
-        self.model = None
+        self.lbph = None
+        self.yolo = None
+        self.lastError = ""
         self.loadModel()
 
     def faceDir(self):
         return config.DATA / "faces"
 
+    def lbphPath(self):
+        return config.DATA / "models" / "face_lbph.yml"
+
+    def yoloDir(self):
+        return config.DATA / "models" / "face_yolo"
+
     def modelPath(self):
-        name = "face_yolo" if self.backend == "yolo" else "face_lbph.yml"
-        return config.DATA / "models" / name
+        return self.yoloDir() if self.backend == "yolo" else self.lbphPath()
+
+    def useYolo(self):
+        return self.backend == "yolo" and self.yolo is not None
 
     def detectFace(self, image):
         if image is None:
@@ -49,6 +106,9 @@ class FaceRecognizer:
             c = self.detectFace(img)
             if c is not None:
                 crops.append(c)
+        return self.trainCrops(crops, userId)
+
+    def trainCrops(self, crops, userId):
         if len(crops) < config.MIN_FACE_CROPS:
             return False
         d = self.faceDir() / str(userId)
@@ -83,24 +143,45 @@ class FaceRecognizer:
     def retrainAll(self):
         images, labels = self._dataset()
         if not images:
-            self.model = None
-            p = self.modelPath()
-            if p.is_file():
-                p.unlink()
-            elif p.is_dir():
-                shutil.rmtree(p)
+            self.lbph = None
+            self.yolo = None
+            if self.lbphPath().is_file():
+                self.lbphPath().unlink()
+            if self.yoloDir().is_dir():
+                shutil.rmtree(self.yoloDir())
             return
+        self._trainLbph(images, labels)
         if self.backend == "yolo":
-            self._trainYolo(images, labels)
-        else:
-            self._trainLbph(images, labels)
+            try:
+                self._trainYolo(images, labels)
+                self.lastError = ""
+            except Exception as e:
+                self.yolo = None
+                self.lastError = str(e)
+                print("YOLO training failed, using LBPH only:", str(e)[:200], file=sys.stderr)
 
     def _trainLbph(self, images, labels):
         rec = cv2.face.LBPHFaceRecognizer_create(radius=2, neighbors=8, grid_x=8, grid_y=8)
         rec.train(images, np.array(labels, dtype=np.int32))
-        self.modelPath().parent.mkdir(parents=True, exist_ok=True)
-        rec.write(str(self.modelPath()))
-        self.model = rec
+        self.lbphPath().parent.mkdir(parents=True, exist_ok=True)
+        rec.write(str(self.lbphPath()))
+        self.lbph = rec
+
+    def baseWeights(self):
+        bundled = config.ASSETS / "yolov8n-cls.pt"
+        if bundled.is_file():
+            return str(bundled)
+        cached = config.DATA / "models" / "yolov8n-cls.pt"
+        if cached.is_file():
+            return str(cached)
+        from ultralytics import YOLO
+        model = YOLO("yolov8n-cls.pt")
+        src = getattr(model, "ckpt_path", None)
+        if src and Path(src).is_file():
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(src, cached)
+            return str(cached)
+        return "yolov8n-cls.pt"
 
     def _trainYolo(self, images, labels):
         from ultralytics import YOLO
@@ -108,55 +189,73 @@ class FaceRecognizer:
         if root.exists():
             shutil.rmtree(root)
         rng = np.random.default_rng(0)
-        for split in ("train", "val"):
+        counts = {"train": 4, "val": 2}
+        for split, extra in counts.items():
             for img, lab in zip(images, labels):
                 d = root / split / str(lab)
                 d.mkdir(parents=True, exist_ok=True)
-                cv2.imwrite(str(d / f"{len(list(d.glob('*.png'))):03d}.png"), img)
+                variants = ([img] if split == "train" else []) + augment(img, rng, extra)
+                for v in variants:
+                    cv2.imwrite(str(d / f"{len(list(d.glob('*.png'))):04d}.png"), v)
             d = root / split / "unknown"
             d.mkdir(parents=True, exist_ok=True)
-            for i in range(max(20, len(images) // 2)):
-                noise = rng.integers(0, 255, (config.FACE_SIZE, config.FACE_SIZE), dtype=np.uint8)
-                cv2.imwrite(str(d / f"{i:03d}.png"), noise)
-        out = config.DATA / "models" / "face_yolo"
+            for i, v in enumerate(unknownSamples(max(30, len(images) * 2), config.FACE_SIZE, rng)):
+                cv2.imwrite(str(d / f"{i:04d}.png"), v)
+        out = self.yoloDir()
         out.mkdir(parents=True, exist_ok=True)
-        model = YOLO("yolov8n-cls.pt")
-        model.train(data=str(root), epochs=25, imgsz=64, batch=16, project=str(out), name="run",
-                    exist_ok=True, verbose=False, plots=False, workers=0, device="cpu")
+        model = YOLO(self.baseWeights())
+        model.train(data=str(root), epochs=config.YOLO_EPOCHS, imgsz=64, batch=16, project=str(out), name="run",
+                    exist_ok=True, verbose=False, plots=False, workers=0, device="cpu", seed=0, degrees=5.0,
+                    fliplr=0.5)
         best = out / "run" / "weights" / "best.pt"
         shutil.copy(best, out / "best.pt")
-        self.model = YOLO(str(out / "best.pt"))
+        shutil.rmtree(root, ignore_errors=True)
+        self.yolo = YOLO(str(out / "best.pt"))
 
     def loadModel(self):
-        p = self.modelPath()
-        self.model = None
+        self.lbph = None
+        self.yolo = None
         try:
-            if self.backend == "yolo":
-                w = p / "best.pt"
-                if w.exists():
-                    from ultralytics import YOLO
-                    self.model = YOLO(str(w))
-            elif p.exists():
+            if self.lbphPath().exists():
                 rec = cv2.face.LBPHFaceRecognizer_create()
-                rec.read(str(p))
-                self.model = rec
+                rec.read(str(self.lbphPath()))
+                self.lbph = rec
         except Exception:
-            self.model = None
+            self.lbph = None
+        try:
+            w = self.yoloDir() / "best.pt"
+            if self.backend == "yolo" and w.exists():
+                from ultralytics import YOLO
+                self.yolo = YOLO(str(w))
+        except Exception:
+            self.yolo = None
 
     def classify(self, image):
-        crop = self.detectFace(image)
-        if crop is None or self.model is None:
+        return self.classifyCrop(self.detectFace(image))
+
+    def lbphResult(self, crop):
+        if self.lbph is None:
             return None
-        if self.backend == "yolo":
-            res = self.model.predict(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR), imgsz=64, verbose=False)[0]
-            name = res.names[int(res.probs.top1)]
-            if not name.isdigit():
-                return (0, 0.0)
-            return (int(name), float(res.probs.top1conf))
-        label, dist = self.model.predict(crop)
-        return (int(label), max(0.0, 1.0 - dist / config.FACE_DIST_SCALE))
+        label, dist = self.lbph.predict(crop)
+        return int(label), max(0.0, 1.0 - dist / config.FACE_DIST_SCALE)
+
+    def classifyCrop(self, crop):
+        if crop is None:
+            return None
+        lb = self.lbphResult(crop)
+        if not self.useYolo():
+            return lb
+        res = self.yolo.predict(cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR), imgsz=64, verbose=False)[0]
+        name = res.names[int(res.probs.top1)]
+        if not name.isdigit():
+            return (0, 0.0)
+        uid = int(name)
+        if lb is None or lb[0] != uid or lb[1] < config.YOLO_LBPH_GATE:
+            return (0, 0.0)
+        return (uid, float(res.probs.top1conf))
+
+    def lbphMin(self):
+        return 1.0 - config.FACE_MAX_DISTANCE / config.FACE_DIST_SCALE
 
     def minConfidence(self):
-        if self.backend == "yolo":
-            return config.YOLO_MIN_CONFIDENCE
-        return 1.0 - config.FACE_MAX_DISTANCE / config.FACE_DIST_SCALE
+        return config.YOLO_MIN_CONFIDENCE if self.useYolo() else self.lbphMin()

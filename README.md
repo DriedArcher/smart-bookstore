@@ -9,7 +9,7 @@ ollama pull llama3.2
 ollama serve
 python -m smartbookstore
 ```
-- `ultralytics` is optional (only for the experimental YOLO face backend).
+- Face login is YOLO-based: a YOLOv8 classifier (`smartbookstore/assets/yolov8n-cls.pt`) is trained on the face captures at registration (about 30 to 60 seconds), with an LBPH check against strangers. If `ultralytics` is missing or training fails it falls back to LBPH. Voice login uses MFCC features.
 - Without Ollama running, RAG and catalog answers still work; the LLM fallback replies that the model is offline.
 - Mac with python.org Python: run `Install Certificates.command` once, then `python -m smartbookstore.fetch_texts` to download the full book texts (needed for reading, quote search and read-aloud). Covers are bundled in `smartbookstore/assets/covers/`.
 - First launch seeds 34 books and shows "Create super user": enroll the owner's face and/or voice.
@@ -36,7 +36,7 @@ python -m smartbookstore
 All under `data/` (pipe-delimited `.txt`). Edit `data/kb/team.txt` with your real team info. RAG reads every `data/kb/*.txt`.
 
 ## Tuning (`smartbookstore/config.py`)
-- Face: `FACE_MAX_DISTANCE`, `FACE_BACKEND` (env `BOOKSTORE_FACE_BACKEND=yolo` for YOLO, experimental).
+- Face: `FACE_BACKEND` (default `yolo`; env `BOOKSTORE_FACE_BACKEND=lbph` to turn YOLO off), `YOLO_EPOCHS`, `YOLO_MIN_CONFIDENCE`, `FACE_MAX_DISTANCE`.
 - Voice: `VOICE_MIN_SIMILARITY`, `VOICE_MIN_MARGIN`.
 - LLM: `OLLAMA_MODEL`, `OLLAMA_URL`.
 

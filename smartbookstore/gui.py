@@ -424,7 +424,7 @@ class EnrollDialog(QDialog):
 
     def submit(self):
         self.btnRegister.setEnabled(False)
-        self.status.setText("Creating your profile (training the recognizer)...")
+        self.status.setText("Creating your profile and training the YOLO face model. This can take up to a minute...")
         name, faces, clips = self.name.text(), list(self.faces), list(self.clips)
 
         def ok(user):
