@@ -2,13 +2,14 @@ import html
 import sys
 import traceback
 import cv2
-from PySide6.QtCore import QPoint, QSettings, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPalette, QPixmap
+from PySide6.QtCore import QPoint, QSettings, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QImage, QPalette, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-                               QMainWindow, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QTableWidget,
+                               QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
 from .models import BookstoreError
+from .reading import formatBook
 from .tts import RATES, Speaker, rankVoice
 
 SYNC = False
@@ -550,7 +551,7 @@ class LoginPage(QWidget):
         self.attempt("face", lambda: frame)
 
     def faceFile(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Choose a face image", "", "Images (*.png *.jpg *.jpeg *.bmp)")
+        p, _ = QFileDialog.getOpenFileName(self, "Choose a face image", "", "Images (*.png *.jpg *.jpeg *.jfif *.bmp *.webp *.tif *.tiff)")
         if p:
             self.attempt("face", lambda: readImageFile(p))
 
@@ -786,7 +787,7 @@ class QuoteDialog(QDialog):
 
 
 class BookTile(QFrame):
-    def __init__(self, win, book, match=None):
+    def __init__(self, win, book, match=None, owned=False):
         super().__init__()
         self.setObjectName("tile")
         self.setCursor(Qt.PointingHandCursor)
@@ -811,6 +812,8 @@ class BookTile(QFrame):
         extra = []
         if book.ratingCount:
             extra.append(f"{stars(book.avgRating)} ({book.ratingCount})")
+        if owned:
+            extra.append("Owned")
         if match is not None:
             extra.append(f"{match * 100:.0f}% match")
         if extra:
@@ -858,7 +861,7 @@ class BrowsePage(QWidget):
         pic = secondary(QPushButton("Search by picture..."))
         pic.clicked.connect(self.searchPicture)
         self.quoteBtn = secondary(QPushButton("Name that quote..."))
-        self.quoteBtn.clicked.connect(lambda: QuoteDialog(self.win).exec())
+        self.quoteBtn.clicked.connect(self.win.openQuote)
         reset = secondary(QPushButton("Reset"))
         reset.clicked.connect(self.reset)
         s.addWidget(self.keywords, 1)
@@ -879,7 +882,6 @@ class BrowsePage(QWidget):
         root.addWidget(self.note)
 
     def refresh(self):
-        self.quoteBtn.setVisible(self.c.user.canAccess("read"))
         cats, auths = self.c.catalog.categories(), self.c.catalog.authors()
         cc, ca = self.category.currentText(), self.author.currentText()
         self.category.clear()
@@ -902,7 +904,9 @@ class BrowsePage(QWidget):
             t.hide()
             t.setParent(None)
             t.deleteLater()
-        self.tiles = [BookTile(self.win, b, matches.get(b.bookId) if matches else None) for b in books]
+        owned = self.c.ownedBookIds()
+        self.tiles = [BookTile(self.win, b, matches.get(b.bookId) if matches else None, b.bookId in owned)
+                      for b in books]
         self.layoutTiles()
         self.note.setText(f"{len(books)} book(s). Click a book to open it." if books else "No books found.")
 
@@ -940,7 +944,7 @@ class BrowsePage(QWidget):
         guard(self, lambda: self.show(self.c.search(text)))
 
     def searchPicture(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Choose a cover or figure picture", "", "Images (*.png *.jpg *.jpeg *.bmp)")
+        p, _ = QFileDialog.getOpenFileName(self, "Choose a cover or figure picture", "", "Images (*.png *.jpg *.jpeg *.jfif *.bmp *.webp *.tif *.tiff)")
         if not p:
             return
 
@@ -961,27 +965,55 @@ class BrowsePage(QWidget):
         self.filter()
 
 
+class ReaderView(QTextBrowser):
+    WIDTH = 760
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        m = max(16, (self.width() - self.WIDTH) // 2)
+        self.setViewportMargins(m, 0, m, 0)
+
+
 class ReaderDialog(QDialog):
     def __init__(self, parent, book, text, speaker=None):
         super().__init__(parent)
         self.speaker = speaker or Speaker()
+        self.chapterPos = []
         self.setWindowTitle(f"{book.title} - {book.author}")
-        self.resize(820, 680)
+        self.resize(1040, 720)
         lay = QVBoxLayout(self)
         lay.addWidget(label(book.title, "h1", True))
         lay.addWidget(label(f"{book.author} · {book.year}", "muted"))
-        self.view = QTextBrowser()
+        body = QHBoxLayout()
+        self.chapters = QListWidget()
+        self.chapters.setFixedWidth(230)
+        self.chapters.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.chapters.setTextElideMode(Qt.ElideRight)
+        self.chapters.currentRowChanged.connect(self.jump)
+        body.addWidget(self.chapters)
+        self.view = ReaderView()
+        self.view.setFrameShape(QTextBrowser.NoFrame)
         font = self.view.font()
         font.setFamily("Georgia")
         font.setPointSize(15)
         self.view.setFont(font)
+        self.view.document().setDocumentMargin(18)
+        titles = []
         if text:
-            self.view.setPlainText(text)
+            page, titles = formatBook(text)
+            self.view.setHtml(page)
         else:
             self.view.setHtml(f"<p>{html.escape(book.description)}</p>"
                               "<p style='color:#6b6b6b'>The full text of this book has not been downloaded yet. "
                               "Run <b>python -m smartbookstore.fetch_texts</b> to add it.</p>")
-        lay.addWidget(self.view, 1)
+        body.addWidget(self.view, 1)
+        lay.addLayout(body, 1)
+        self.locate(titles)
+        self.chapters.setVisible(bool(self.chapterPos))
+        self.startPos = None
+        self.view.cursorPositionChanged.connect(self.moved)
+        self.where = label("", "muted")
+        lay.addWidget(self.where)
         row = QHBoxLayout()
         smaller = secondary(QPushButton("A-"))
         bigger = secondary(QPushButton("A+"))
@@ -1000,11 +1032,12 @@ class ReaderDialog(QDialog):
         if pick:
             self.voiceBox.setCurrentText(pick)
             self.speaker.voice = pick
-        self.voiceBox.setVisible(bool(names))
-        self.speedBox.setVisible(bool(text) and self.speaker.available())
-        self.listenBtn = QPushButton("Listen")
+        can = bool(text) and self.speaker.available()
+        self.voiceBox.setVisible(bool(names) and can)
+        self.speedBox.setVisible(can)
+        self.listenBtn = QPushButton("Listen from here")
         self.listenBtn.clicked.connect(self.listen)
-        self.listenBtn.setVisible(bool(text) and self.speaker.available())
+        self.listenBtn.setVisible(can)
         self.stopBtn = secondary(QPushButton("Stop"))
         self.stopBtn.clicked.connect(self.stopListening)
         self.stopBtn.setVisible(False)
@@ -1019,12 +1052,61 @@ class ReaderDialog(QDialog):
         row.addStretch()
         row.addWidget(close)
         lay.addLayout(row)
-        if names and not any(rankVoice(n) < 2 for n in names):
-            tip = label("For a natural voice: System Settings > Accessibility > Spoken Content > System Voice > "
-                        "Manage Voices, then download a Premium voice such as Ava or Zoe. Reopen the reader after.",
-                        "muted", True)
-            lay.addWidget(tip)
+        if can:
+            self.where.setText("Click any paragraph or pick a chapter, then press Listen from here. "
+                               "Selected text is read on its own.")
+            if names and not any(rankVoice(n) < 2 for n in names):
+                lay.addWidget(label("For a natural voice: System Settings > Accessibility > Spoken Content > "
+                                    "System Voice > Manage Voices, then download a Premium voice such as Ava or Zoe. "
+                                    "Reopen the reader after.", "muted", True))
         self.finished.connect(lambda *_: self.speaker.stop())
+
+    def locate(self, titles):
+        doc = self.view.document()
+        block = doc.begin()
+        i = 0
+        while block.isValid() and i < len(titles):
+            flat = " ".join(block.text().replace("\u2028", " ").split())
+            want = " ".join(titles[i].replace(" - ", " ").replace("_", "").split())
+            if flat and flat == want:
+                self.chapterPos.append((titles[i], block))
+                self.chapters.addItem(titles[i])
+                self.chapters.item(i).setToolTip(titles[i])
+                i += 1
+            block = block.next()
+
+    def jump(self, row):
+        if not 0 <= row < len(self.chapterPos):
+            return
+        block = self.chapterPos[row][1]
+        top = self.view.document().documentLayout().blockBoundingRect(block).top()
+        self.view.verticalScrollBar().setValue(int(top) - 8)
+        cur = self.view.textCursor()
+        cur.setPosition(block.position())
+        self.view.blockSignals(True)
+        self.view.setTextCursor(cur)
+        self.view.blockSignals(False)
+        self.startPos = block.position()
+        self.where.setText(f"Listening will start at: {self.chapterPos[row][0]}")
+
+    def moved(self):
+        cur = self.view.textCursor()
+        if cur.hasSelection():
+            return
+        self.startPos = cur.block().position()
+        snippet = cur.block().text().strip().replace("\n", " ")
+        if snippet:
+            self.where.setText("Listening will start at: " + (snippet[:70] + "..." if len(snippet) > 70 else snippet))
+
+    def startText(self):
+        chosen = self.view.textCursor().selectedText().replace("\u2029", "\n").replace("\u2028", " ")
+        if chosen.strip():
+            return chosen
+        full = self.view.toPlainText()
+        if self.startPos is not None:
+            return full[self.startPos:]
+        top = self.view.cursorForPosition(QPoint(10, 10)).block().position()
+        return full[top:]
 
     def pickVoice(self, name):
         if name:
@@ -1032,18 +1114,20 @@ class ReaderDialog(QDialog):
             QSettings("SmartBookstore", "reader").setValue("voice", name)
 
     def listen(self):
-        chosen = self.view.textCursor().selectedText().replace("\u2029", "\n")
-        if chosen.strip():
-            text = chosen
-        else:
-            top = self.view.cursorForPosition(QPoint(10, 10)).position()
-            text = self.view.toPlainText()[top:]
-        if self.speaker.start(text):
+        if self.speaker.start(self.startText()):
             self.stopBtn.setVisible(True)
 
     def stopListening(self):
         self.speaker.stop()
         self.stopBtn.setVisible(False)
+
+
+def openReader(owner, controller, bookId):
+    def go():
+        book, text = controller.readBook(bookId)
+        ReaderDialog(owner, book, text).exec()
+
+    guard(owner, go)
 
 
 class BookPage(QWidget):
@@ -1109,12 +1193,12 @@ class BookPage(QWidget):
                 "TO_ORDER": "On the to-order list (average rating above 4)."}.get(book.listStatus, "")
         self.status.setText(flag)
         self.status.setVisible(bool(flag) and user.type == "SU")
-        self.addBtn.setVisible(user.canAccess("cart"))
         canRead = user.canAccess("read")
         owns = canRead and self.c.ownsBook(book.bookId)
+        self.addBtn.setVisible(user.canAccess("cart") and not (owns and user.type != "SU"))
         self.readBtn.setEnabled(owns)
         if owns:
-            self.readBtn.setText("Read this book")
+            self.readBtn.setText("You own this book - Read" if user.type != "SU" else "Read this book")
         elif canRead:
             self.readBtn.setText("Buy this book to read it")
         else:
@@ -1123,11 +1207,7 @@ class BookPage(QWidget):
         return book
 
     def readBook(self):
-        def go():
-            book, text = self.c.readBook(self.bookId)
-            ReaderDialog(self, book, text).exec()
-
-        guard(self, go)
+        openReader(self, self.c, self.bookId)
 
     def refresh(self):
         if self.bookId is not None:
@@ -1255,9 +1335,14 @@ class AccountPage(QWidget):
         super().__init__()
         self.win = win
         self.c = win.c
-        root = QVBoxLayout(self)
-        root.setContentsMargins(24, 20, 24, 20)
-        root.addWidget(label("My account", "h1"))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(24, 20, 24, 20)
+        outer.addWidget(label("My account", "h1"))
+        self.tabs = QTabWidget()
+        outer.addWidget(self.tabs, 1)
+        overview = QWidget()
+        root = QVBoxLayout(overview)
+        root.setContentsMargins(0, 10, 0, 0)
         self.info = label("", wrap=True)
         root.addWidget(self.info)
         row = QHBoxLayout()
@@ -1279,10 +1364,55 @@ class AccountPage(QWidget):
         root.addWidget(label("Order history", "h2"))
         self.table = makeTable(["Order", "Date", "Total", "Result", "Items"], 4)
         root.addWidget(self.table, 1)
+        self.tabs.addTab(overview, "Overview")
+        shelf = QWidget()
+        sl = QVBoxLayout(shelf)
+        sl.setContentsMargins(0, 10, 0, 0)
+        self.shelfNote = label("Books you have bought. Double-click one to read it.", "muted", True)
+        sl.addWidget(self.shelfNote)
+        self.shelf = QListWidget()
+        self.shelf.setViewMode(QListWidget.IconMode)
+        self.shelf.setIconSize(QSize(130, 186))
+        self.shelf.setResizeMode(QListWidget.Adjust)
+        self.shelf.setMovement(QListWidget.Static)
+        self.shelf.setSpacing(14)
+        self.shelf.setWordWrap(True)
+        self.shelf.setGridSize(QSize(170, 262))
+        self.shelf.itemDoubleClicked.connect(lambda _: self.readSelected())
+        sl.addWidget(self.shelf, 1)
+        self.readBtn = QPushButton("Read selected book")
+        self.readBtn.clicked.connect(self.readSelected)
+        sl.addWidget(self.readBtn, 0, Qt.AlignLeft)
+        self.shelfIds = []
+        self.tabs.addTab(shelf, "My books")
+
+    def loadShelf(self):
+        self.shelf.clear()
+        self.shelfIds = []
+        books = self.c.ownedBooks()
+        for b in books:
+            item = QListWidgetItem(QIcon(coverPixmap(self.c, b, 130, 186)), f"{b.title}\n{b.author}")
+            item.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            item.setSizeHint(QSize(170, 262))
+            self.shelf.addItem(item)
+            self.shelfIds.append(b.bookId)
+        self.shelfNote.setText("Books you have bought. Double-click one to read it." if books
+                               else "You have not bought any books yet. Books you buy show up here.")
+        self.readBtn.setVisible(bool(books))
+
+    def readSelected(self):
+        row = self.shelf.currentRow()
+        if 0 <= row < len(self.shelfIds):
+            openReader(self, self.c, self.shelfIds[row])
+        else:
+            QMessageBox.information(self, "Smart Bookstore", "Pick a book first.")
 
     def refresh(self):
         u = self.c.refreshUser()
         has = bool(u.account)
+        self.tabs.setTabVisible(1, has)
+        if has:
+            self.loadShelf()
         self.add.setVisible(has)
         self.amount.setVisible(has)
         self.table.setVisible(has)
@@ -1435,7 +1565,7 @@ class AdminPage(QWidget):
         self.report.setPlainText(self.c.financeReport())
 
     def pickCover(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Cover image", "", "Images (*.png *.jpg *.jpeg *.bmp)")
+        p, _ = QFileDialog.getOpenFileName(self, "Cover image", "", "Images (*.png *.jpg *.jpeg *.jfif *.bmp *.webp *.tif *.tiff)")
         if p:
             self.coverPath = p
             self.fCover.setText(p.split("/")[-1])
@@ -1579,6 +1709,13 @@ class MainWindow(QMainWindow):
         self.updateNav()
         self.pages[name].refresh()
         self.updateNav()
+
+    def openQuote(self):
+        if not self.c.user.canAccess("read"):
+            QMessageBox.information(self, "Smart Bookstore",
+                                    "Sign in to search by quote. You can read the books you buy.")
+            return
+        QuoteDialog(self).exec()
 
     def openBook(self, bookId):
         page = self.pages["book"]

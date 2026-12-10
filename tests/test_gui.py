@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from smartbookstore import config, gui, seed
 from smartbookstore.controller import SystemController
 from smartbookstore.llm import LLMClient
-from tests.helpers import FakeFace, FakeVoice
+from tests.helpers import FakeFace, FakeVoice, buyBook, loginAs, makeCustomer, newController
 
 app = QApplication.instance() or QApplication([])
 app.setStyleSheet(gui.STYLE)
@@ -159,6 +159,104 @@ class GuiFlow(unittest.TestCase):
             self.assertTrue(self.win.buttons[k].isHidden())
         self.win.go("admin")
         self.assertEqual(self.win.current, "login")
+
+
+SAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_book.txt")
+
+
+class FakeSpeaker:
+    rate = 180
+    voice = ""
+
+    def __init__(self):
+        self.spoken = []
+
+    def voices(self):
+        return ["Test"]
+
+    def available(self):
+        return True
+
+    def start(self, text):
+        self.spoken.append(text)
+        return True
+
+    def stop(self):
+        pass
+
+
+class ReaderAndShelf(unittest.TestCase):
+    def setUp(self):
+        self.c = newController()
+        makeCustomer(self.c, "reader", 50)
+        loginAs(self.c, "reader")
+        self.text = open(SAMPLE, encoding="utf-8").read()
+        self.book = self.c.catalog.loadBooks()[0]
+
+    def test_chapter_list_and_listen_from_chapter(self):
+        sp = FakeSpeaker()
+        dlg = gui.ReaderDialog(None, self.book, self.text, sp)
+        self.assertEqual(dlg.chapters.count(), 4)
+        dlg.chapters.setCurrentRow(1)
+        dlg.listen()
+        self.assertTrue(sp.spoken[0].lstrip().startswith("CHAPTER II."))
+        self.assertNotIn("Alice was beginning", sp.spoken[0])
+
+    def test_listen_from_clicked_paragraph(self):
+        sp = FakeSpeaker()
+        dlg = gui.ReaderDialog(None, self.book, self.text, sp)
+        pos = dlg.view.toPlainText().index("So she was considering")
+        cur = dlg.view.textCursor()
+        cur.setPosition(pos + 5)
+        dlg.view.setTextCursor(cur)
+        dlg.listen()
+        self.assertTrue(sp.spoken[0].startswith("So she was considering"))
+
+    def test_selection_is_read_alone(self):
+        sp = FakeSpeaker()
+        dlg = gui.ReaderDialog(None, self.book, self.text, sp)
+        full = dlg.view.toPlainText()
+        a = full.index("Curiouser")
+        cur = dlg.view.textCursor()
+        cur.setPosition(a)
+        cur.setPosition(a + 20, cur.MoveMode.KeepAnchor)
+        dlg.view.setTextCursor(cur)
+        dlg.listen()
+        self.assertEqual(len(sp.spoken[0]), 20)
+
+    def test_owned_books_only_purchases(self):
+        self.assertEqual(self.c.ownedBooks(), [])
+        book = self.c.catalog.loadBooks()[2]
+        buyBook(self.c, book.bookId)
+        self.assertEqual([b.bookId for b in self.c.ownedBooks()], [book.bookId])
+
+    def test_account_my_books_tab(self):
+        book = self.c.catalog.loadBooks()[3]
+        buyBook(self.c, book.bookId)
+        win = gui.MainWindow(self.c)
+        win.go("account")
+        page = win.pages["account"]
+        self.assertEqual(page.shelfIds, [book.bookId])
+        self.assertEqual(page.shelf.count(), 1)
+
+    def test_owned_book_page_hides_add_to_cart(self):
+        buyBook(self.c, self.book.bookId)
+        win = gui.MainWindow(self.c)
+        win.openBook(self.book.bookId)
+        page = win.pages["book"]
+        self.assertTrue(page.addBtn.isHidden())
+        self.assertTrue(page.readBtn.isEnabled())
+        other = self.c.catalog.loadBooks()[1]
+        win.openBook(other.bookId)
+        self.assertFalse(page.addBtn.isHidden())
+
+    def test_quote_button_on_browse_for_visitors(self):
+        self.c.logout()
+        win = gui.MainWindow(self.c)
+        self.assertNotIn("quote", win.buttons)
+        win.go("browse")
+        self.assertFalse(win.pages["browse"].quoteBtn.isHidden())
+
 
 
 if __name__ == "__main__":

@@ -105,6 +105,8 @@ class SystemController:
         book = self.catalog.getBook(bookId)
         if book is None:
             raise BookstoreError("No such book.")
+        if self.session.user.type != SU and self.orders.hasPurchased(self.session.user.userId, bookId):
+            raise BookstoreError("You already own this book. Open it from My books to read it.")
         self.orders.inventory.checkAvailability(book, self.session.cart.quantityOf(bookId) + quantity)
         self.session.cart.addItem(book, quantity)
 
@@ -157,6 +159,24 @@ class SystemController:
         if user.type == SU:
             return True
         return self.orders.hasPurchased(user.userId, bookId)
+
+    def ownedBookIds(self):
+        user = self.session.user
+        if not user.canAccess("read") or user.type == SU:
+            return set()
+        return set(self.orders.purchasedBookIds(user.userId))
+
+    def ownedBooks(self):
+        self.require("read")
+        user = self.session.user
+        if user.type == SU:
+            return self.catalog.loadBooks()
+        books = []
+        for bid in self.orders.purchasedBookIds(user.userId):
+            b = self.catalog.getBook(bid)
+            if b is not None:
+                books.append(b)
+        return books
 
     def findQuote(self, quote):
         self.require("read")

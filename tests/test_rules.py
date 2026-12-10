@@ -92,12 +92,13 @@ class PromotionRules(unittest.TestCase):
     def test_promoted_after_more_than_three_purchases_with_ten_percent_discount(self):
         makeCustomer(self.c, "vic", 100)
         loginAs(self.c, "vic")
-        for _ in range(3):
-            self.assertIsNone(buy(self.c, 1).promotedTo)
+        ids = [self.c.catalog.addBook(title=f"Extra {i}", author="Nobody", category="Literature", year=2000, price=4.99) for i in range(5)]
+        for bid in ids[:3]:
+            self.assertIsNone(buy(self.c, bid).promotedTo)
         self.assertEqual(self.c.user.type, "RC")
-        self.assertEqual(buy(self.c, 1).promotedTo, "VC")
+        self.assertEqual(buy(self.c, ids[3]).promotedTo, "VC")
         self.assertEqual(self.c.user.type, "VC")
-        self.c.addToCart(1)
+        self.c.addToCart(ids[4])
         sub, disc, total = self.c.cartPricing()
         self.assertEqual((sub, disc, total), (4.99, 0.5, 4.49))
         r = self.c.checkout()
@@ -272,8 +273,8 @@ class CommentRules(unittest.TestCase):
     def test_vc_demoted_on_warning(self):
         makeCustomer(self.c, "hal", 100)
         loginAs(self.c, "hal")
-        for _ in range(4):
-            buy(self.c, 1)
+        for bid in [self.c.catalog.addBook(title=f"Extra {i}", author="Nobody", category="Literature", year=2000, price=4.99) for i in range(5)][:4]:
+            buy(self.c, bid)
         self.assertEqual(self.c.user.type, "VC")
         r = self.c.postComment(1, 1, "darn heck crap stupid")
         self.assertEqual(r.penalty, "DEMOTED")
@@ -469,8 +470,8 @@ class ChatRules(unittest.TestCase):
         loginAs(self.c, "mia")
         self.assertIn("Balance: $100.00", self.c.chat("what is my balance").text)
         self.assertIn("No information", self.c.chat("how much have I saved").text)
-        for _ in range(4):
-            buy(self.c, 1)
+        for bid in [self.c.catalog.addBook(title=f"Extra {i}", author="Nobody", category="Literature", year=2000, price=4.99) for i in range(5)][:4]:
+            buy(self.c, bid)
         self.assertIn("saved you $0.00", self.c.chat("how much have I saved").text)
         self.assertIn("No information", self.c.chat("show the no-order list").text)
 

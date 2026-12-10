@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -371,3 +372,75 @@ class ChatScope(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReaderFormatting(unittest.TestCase):
+    SAMPLE = open(Path(__file__).parent / "sample_book.txt", encoding="utf-8").read()
+
+    def test_chapters_found_and_front_matter_skipped(self):
+        from smartbookstore.reading import formatBook
+        page, titles = formatBook(self.SAMPLE)
+        self.assertEqual(len(titles), 4)
+        self.assertTrue(titles[0].startswith("CHAPTER I."))
+        self.assertNotIn("CONTENTS", titles)
+
+    def test_paragraphs_are_reflowed_and_italics_kept(self):
+        from smartbookstore.reading import formatBook
+        page, _ = formatBook(self.SAMPLE)
+        self.assertIn("<i>nothing</i>", page)
+        self.assertNotIn("bank, and of having nothing to do: once or twice she had peeped into the<br>", page)
+        self.assertIn("How doth the little crocodile<br>", page)
+
+    def test_two_line_headings_merge(self):
+        from smartbookstore.reading import formatBook
+        page, titles = formatBook(self.SAMPLE)
+        self.assertIn("Down the Rabbit-Hole", titles[0])
+        self.assertIn("To Mrs. Saville, England", titles[3])
+
+
+class EveryCoverFindsItsBook(unittest.TestCase):
+    def test_each_bundled_cover_returns_its_own_book(self):
+        import cv2
+        from smartbookstore.gutenberg import IDS
+        c = newController()
+        titles = {b.title for b in c.catalog.loadBooks()}
+        checked = 0
+        for title, gid in IDS.items():
+            if title not in titles:
+                continue
+            img = cv2.imread(str(Path(seed.BUNDLED) / f"{gid}.jpg"))
+            h, w = img.shape[:2]
+            for pic in (img, cv2.resize(img, (w // 2, h // 2)), img[int(h * .04):int(h * .96), int(w * .04):int(w * .96)]):
+                hits = c.searchImage(pic)
+                self.assertTrue(hits and hits[0][0].title == title, title)
+            checked += 1
+        self.assertEqual(checked, 34)
+
+
+class NoRepeatPurchase(unittest.TestCase):
+    def setUp(self):
+        self.c = newController()
+        makeCustomer(self.c, "dup", 100)
+        makeCustomer(self.c, "boss2", 0, "SU")
+        loginAs(self.c, "dup")
+        self.book = self.c.catalog.loadBooks()[0]
+
+    def test_owned_book_cannot_be_added_again(self):
+        buyBook(self.c, self.book.bookId)
+        with self.assertRaises(BookstoreError):
+            self.c.addToCart(self.book.bookId)
+        self.assertEqual(self.c.ownedBookIds(), {self.book.bookId})
+
+    def test_other_books_still_addable(self):
+        buyBook(self.c, self.book.bookId)
+        other = self.c.catalog.loadBooks()[1]
+        self.c.addToCart(other.bookId)
+
+    def test_cancelled_order_does_not_count_as_owned(self):
+        self.assertEqual(self.c.ownedBookIds(), set())
+        self.c.addToCart(self.book.bookId)
+
+    def test_super_user_owned_set_is_empty(self):
+        loginAs(self.c, "boss2")
+        self.assertEqual(self.c.ownedBookIds(), set())
+

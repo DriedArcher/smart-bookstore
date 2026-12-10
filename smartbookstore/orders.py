@@ -145,6 +145,14 @@ class OrderManager:
                 return True
         return False
 
+    def purchasedBookIds(self, userId):
+        paid = {r[0] for r in FileStore.readLines(ORDERS) if r[1] == str(userId) and r[6] == PAID}
+        ids = []
+        for item in reversed(FileStore.readLines(ORDER_ITEMS)):
+            if item[0] in paid and int(item[1]) not in ids:
+                ids.append(int(item[1]))
+        return ids
+
     def history(self, userId):
         out = []
         rows = [r for r in FileStore.readLines(ORDERS) if r[1] == str(userId) and r[6] == PAID]
