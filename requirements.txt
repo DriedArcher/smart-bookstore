@@ -4,5 +4,4 @@ numpy
 scipy
 Pillow
 sounddevice
-ultralytics
 certifi
