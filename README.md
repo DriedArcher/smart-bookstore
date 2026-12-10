@@ -9,7 +9,7 @@ ollama pull llama3.2
 ollama serve
 python -m smartbookstore
 ```
-- `ultralytics` is optional (only for the experimental YOLO face backend).
+- `ultralytics` is optional (only for the experimental YOLO face backend): `pip install ultralytics`.
 - Without Ollama running, RAG answers still work; LLM fallback replies that the model is offline.
 - First launch seeds 35 books and shows "Create super user": enroll the owner's face and/or voice.
 
