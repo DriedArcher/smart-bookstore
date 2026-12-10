@@ -505,3 +505,37 @@ class AuditFixes(unittest.TestCase):
         before = self.c.catalog.getBook(book.bookId).viewCount
         self.c.openBook(book.bookId, countView=False)
         self.assertEqual(self.c.catalog.getBook(book.bookId).viewCount, before)
+
+
+class KnowledgeBase(unittest.TestCase):
+    def test_start_balance_and_fund_requests_in_policies(self):
+        c = newController()
+        r = c.chat("How much money do new accounts start with?")
+        self.assertEqual(r.source, "RAG")
+        self.assertIn("$15", r.text)
+        self.assertNotIn("$10.00", r.text)
+        self.assertNotIn("add money to an active account", seed.KB["policies.txt"])
+
+    def test_team_names_are_answerable(self):
+        c = newController()
+        r = c.chat("Who built this bookstore team?")
+        self.assertEqual(r.source, "RAG")
+        self.assertIn("Farhan Chowdhury", r.text)
+
+    def test_stale_policy_file_is_refreshed_but_custom_team_is_kept(self):
+        c = newController()
+        kb = config.DATA / "kb"
+        (kb / "policies.txt").write_text("New accounts start with a balance of $10.00.", encoding="utf-8")
+        (kb / "team.txt").write_text("Team: my own custom text", encoding="utf-8")
+        (kb / seed.KB_MARKER).unlink()
+        seed.seedIfEmpty()
+        self.assertIn("$15.00", (kb / "policies.txt").read_text(encoding="utf-8"))
+        self.assertEqual((kb / "team.txt").read_text(encoding="utf-8"), "Team: my own custom text")
+
+    def test_placeholder_team_file_is_upgraded(self):
+        c = newController()
+        kb = config.DATA / "kb"
+        (kb / "team.txt").write_text("Team: x. Edit this file to add the team members' names and roles.", encoding="utf-8")
+        (kb / seed.KB_MARKER).unlink()
+        seed.seedIfEmpty()
+        self.assertIn("Nurul Huda", (kb / "team.txt").read_text(encoding="utf-8"))

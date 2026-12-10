@@ -50,10 +50,12 @@ KB = {
 
 About the store: The Smart Bookstore is a small bookstore that sells classic public-domain books. It has an AI assistant, face and voice login, and a rating system where buyers' reviews count for more.
 
-Browsing: Anyone can browse books by category, author or year, search by keywords, or search by uploading a picture of a cover.
+Browsing: Anyone can browse books by category, author or year, search by keywords, or search by uploading a picture of a cover. Logged-in users can also search by quote: type a line you remember and the store finds the book it comes from.
+
+Reading: Buying a book unlocks it. Open it from the book page or from the My books tab on the Account page, jump to any chapter, and press Listen from here to hear it read aloud. Visitors cannot read books, and a book can only be bought once.
 
 Contact: For account problems such as a suspended account, ask the super user. The super user is the only person who can reopen a suspended account.""",
-    "policies.txt": """Accounts: Registered customers keep a prepaid money balance in their account. New accounts start with a balance of $10.00. Customers can add money to an active account from the Account page.
+    "policies.txt": """Accounts: Registered customers keep a prepaid money balance in their account. New accounts start with a balance of $15.00. Customers cannot add money themselves: they send a funds request of up to $500 from the Account page and the super user approves or rejects it. Only one request can wait at a time.
 
 Fines and suspension: If a purchase costs more than the account balance, the purchase is cancelled and a $1 fine is taken from the account. An account with a negative balance is suspended and cannot log in. Only the super user can reopen it, by depositing money so the balance is positive.
 
@@ -65,11 +67,32 @@ Taboo words: Words on the taboo list are replaced with stars in comments. A comm
 
 Order lists: A book with more than 3 ratings and an average below 2 goes on the no-order list. A book with more than 3 ratings and an average above 4 goes on the to-order list.
 
-Login: Registered customers, VIP customers and the super user log in with a face picture or a voice sample. Visitors do not need to log in but cannot buy books.""",
-    "team.txt": """Team: The Smart Bookstore was built by a five-person student team for a software engineering course project. Edit this file to add the team members' names and roles.
+Login: Registered customers, VIP customers and the super user log in with a face picture or a voice sample. Visitors do not need to log in but cannot buy or read books.""",
+    "team.txt": """Team: The Smart Bookstore was built by a five-person student team for the CSc 322 software engineering course: Nurul Huda, Farhan Chowdhury, Kai Mim, Ayub Daheur and Stephanie Mata.
 
-Technology: The app is a local desktop program. Data is stored in text files. The chat assistant uses a free local language model through Ollama, and answers questions about the store from these local files first.""",
+Technology: The app is a local desktop program. Data is stored in text files. The chat assistant uses a free local language model through Ollama, and answers questions about the store from these local files first.
+
+Creative features: A mood-based book advisor, a name-that-quote search over the full book texts, and read-aloud for books you own.""",
 }
+KB_VERSION = "2"
+KB_MARKER = ".version"
+TEAM_PLACEHOLDER = "Edit this file to add the team members"
+
+
+def refreshKb():
+    kb = config.DATA / "kb"
+    kb.mkdir(parents=True, exist_ok=True)
+    marker = kb / KB_MARKER
+    current = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
+    for name, text in KB.items():
+        f = kb / name
+        if not f.exists():
+            f.write_text(text, encoding="utf-8")
+        elif current != KB_VERSION:
+            old = f.read_text(encoding="utf-8")
+            if name != "team.txt" or TEAM_PLACEHOLDER in old:
+                f.write_text(text, encoding="utf-8")
+    marker.write_text(KB_VERSION, encoding="utf-8")
 
 
 RETIRED = {"Relativity: The Special and General Theory"}
@@ -128,7 +151,4 @@ def seedIfEmpty():
     if not FileStore.readLines("taboo.txt"):
         for w in TABOO:
             FileStore.appendLine("taboo.txt", [w])
-    kb = config.DATA / "kb"
-    if not list(kb.glob("*.txt")):
-        for name, text in KB.items():
-            (kb / name).write_text(text, encoding="utf-8")
+    refreshKb()
