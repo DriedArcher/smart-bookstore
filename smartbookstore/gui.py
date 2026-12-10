@@ -1284,6 +1284,7 @@ class CartPage(QWidget):
         root.setContentsMargins(24, 20, 24, 20)
         root.addWidget(label("Your cart", "h1"))
         self.table = makeTable(["Title", "Qty", "Price"], 0)
+        self.table.setSelectionMode(QAbstractItemView.MultiSelection)
         root.addWidget(self.table, 1)
         row = QHBoxLayout()
         rm = secondary(QPushButton("Remove selected"))
