@@ -81,7 +81,7 @@ class _Handler(BaseHTTPRequestHandler):
         prompt = body.get("prompt", "")
         if "Label the mood" in prompt:
             reply = "sad"
-        elif "Answer the question using only this context" in prompt:
+        elif "Answer using ONLY the context below" in prompt:
             reply = "CONTEXT-ANSWER"
         else:
             reply = "Paris."

@@ -110,7 +110,13 @@ class RAGEngine:
     def answerFromPassages(self, text, passages, llm):
         if llm is not None and llm.isOnline():
             context = "\n".join(p for _, p in passages)
-            return llm.ask("Answer the question using only this context. Be brief.\nContext:\n" + context +
+            titles = ""
+            if self.catalog is not None:
+                titles = "\nBooks the store sells: " + "; ".join(b.title for b in self.catalog.loadBooks())
+            return llm.ask("You are the assistant of a small online bookstore. Answer using ONLY the context below. "
+                           "Only mention books from the list of books the store sells. Never name any other book or "
+                           "author, and use no outside knowledge. If the context does not answer the question, say "
+                           "the store files do not cover it. Be brief.\nContext:\n" + context + titles +
                            "\nQuestion: " + text)
         return passages[0][1]
 
