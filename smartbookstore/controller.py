@@ -92,12 +92,13 @@ class SystemController:
         self.require("search")
         return self.catalog.searchImage(picture)
 
-    def openBook(self, bookId):
+    def openBook(self, bookId, countView=True):
         self.require("browse")
         book = self.catalog.getBook(bookId)
         if book is None:
             raise BookstoreError("No such book.")
-        self.catalog.logView(self.session.user.userId, bookId)
+        if countView:
+            self.catalog.logView(self.session.user.userId, bookId)
         return self.catalog.getBook(bookId), self.comments.commentsFor(bookId)
 
     def addToCart(self, bookId, quantity=1):
@@ -117,6 +118,9 @@ class SystemController:
             raise BookstoreError("No such book.")
         self.orders.inventory.checkAvailability(book, quantity)
         self.session.cart.setQuantity(bookId, quantity)
+
+    def stockOf(self, bookId):
+        return self.orders.inventory.getStock(bookId)
 
     def removeFromCart(self, bookId):
         self.session.cart.removeItem(bookId)

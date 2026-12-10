@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDial
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
 from .models import BookstoreError
+from .chat import GREETING
 from .reading import formatBook
 from .tts import RATES, Speaker, rankVoice
 
@@ -590,8 +591,9 @@ class BookCard(QFrame):
         t = label(book.title, "h2", True)
         lay.addWidget(t)
         lay.addWidget(label(book.author, "muted", True))
-        rating = f"  {stars(book.avgRating)} ({book.ratingCount})" if book.ratingCount else ""
-        lay.addWidget(label(f"{book.category} · {money(book.price)}{rating}"))
+        lay.addWidget(label(f"{book.category} · {money(book.price)}"))
+        if book.ratingCount:
+            lay.addWidget(label(f"{stars(book.avgRating)} ({book.ratingCount})", "muted"))
         btn = QPushButton("Open")
         btn.clicked.connect(lambda: win.openBook(book.bookId))
         lay.addWidget(btn)
@@ -645,6 +647,7 @@ class HomePage(QWidget):
         cl = QVBoxLayout(chat)
         cl.addWidget(label("Chat with the store", "h2"))
         self.log = QTextBrowser()
+        self.log.append("<p><b>Store:</b> " + html.escape(GREETING) + "</p>")
         cl.addWidget(self.log, 1)
         row = QHBoxLayout()
         self.input = QLineEdit()
@@ -1148,6 +1151,8 @@ class BookPage(QWidget):
         self.addBtn = QPushButton("Add to cart")
         self.addBtn.clicked.connect(self.addToCart)
         left.addWidget(self.addBtn)
+        self.stockNote = label("", "muted")
+        left.addWidget(self.stockNote)
         back = secondary(QPushButton("Back to browse"))
         back.clicked.connect(lambda: self.win.go("browse"))
         left.addWidget(back)
@@ -1179,9 +1184,9 @@ class BookPage(QWidget):
         right.addLayout(form)
         root.addLayout(right, 1)
 
-    def load(self, bookId):
+    def load(self, bookId, countView=True):
         self.bookId = bookId
-        book, comments = self.c.openBook(bookId)
+        book, comments = self.c.openBook(bookId, countView)
         self.cover.setPixmap(coverPixmap(self.c, book, 220, 330))
         self.title.setText(book.title)
         self.meta.setText(f"{book.author} · {book.category} · {book.year} · {money(book.price)}")
@@ -1195,7 +1200,15 @@ class BookPage(QWidget):
         self.status.setVisible(bool(flag) and user.type == "SU")
         canRead = user.canAccess("read")
         owns = canRead and self.c.ownsBook(book.bookId)
-        self.addBtn.setVisible(user.canAccess("cart") and not (owns and user.type != "SU"))
+        canBuy = user.canAccess("cart") and not (owns and user.type != "SU")
+        self.addBtn.setVisible(canBuy)
+        stock = self.c.stockOf(book.bookId)
+        inCart = self.c.session.cart.quantityOf(book.bookId) > 0
+        self.addBtn.setEnabled(stock > 0 and not inCart)
+        self.addBtn.setText("Out of stock" if stock <= 0 else "In your cart" if inCart else "Add to cart")
+        self.stockNote.setText("" if not canBuy else "Out of stock" if stock <= 0 else
+                               f"Only {stock} left" if stock <= 5 else "")
+        self.stockNote.setVisible(bool(self.stockNote.text()))
         self.readBtn.setEnabled(owns)
         if owns:
             self.readBtn.setText("You own this book - Read" if user.type != "SU" else "Read this book")
@@ -1211,7 +1224,7 @@ class BookPage(QWidget):
 
     def refresh(self):
         if self.bookId is not None:
-            guard(self, lambda: self.load(self.bookId))
+            guard(self, lambda: self.load(self.bookId, False))
 
     def renderComments(self, comments):
         if not comments:
@@ -1226,8 +1239,11 @@ class BookPage(QWidget):
 
     def addToCart(self):
         def go():
+            if self.c.session.cart.quantityOf(self.bookId):
+                raise BookstoreError("This book is already in your cart.")
             self.c.addToCart(self.bookId)
             self.win.updateNav()
+            self.load(self.bookId, False)
             QMessageBox.information(self, "Smart Bookstore", "Added to your cart.")
 
         guard(self, go)
@@ -1251,7 +1267,7 @@ class BookPage(QWidget):
             if self.c.user.userId == 0 and res.penalty == "SUSPENDED":
                 self.win.go("login")
                 return
-            self.load(self.bookId)
+            self.load(self.bookId, False)
 
         guard(self, go)
 
@@ -1280,6 +1296,7 @@ class CartPage(QWidget):
             box.addWidget(w)
         row.addLayout(box)
         root.addLayout(row)
+        root.addSpacing(8)
         self.checkoutBtn = QPushButton("Checkout")
         self.checkoutBtn.clicked.connect(self.checkout)
         root.addWidget(self.checkoutBtn)
@@ -1358,12 +1375,16 @@ class AccountPage(QWidget):
         root.addLayout(row)
         self.requestNote = label("The super user has to approve a request before the money reaches your balance.", "muted", True)
         root.addWidget(self.requestNote)
-        self.requests = makeTable(["Request", "Date", "Amount", "Status"], 0)
+        self.requests = makeTable(["Request", "Date", "Amount", "Status"], 1)
         self.requests.setMaximumHeight(130)
         root.addWidget(self.requests)
-        root.addWidget(label("Order history", "h2"))
+        self.historyLabel = label("Order history", "h2")
+        root.addWidget(self.historyLabel)
         self.table = makeTable(["Order", "Date", "Total", "Result", "Items"], 4)
         root.addWidget(self.table, 1)
+        self.overviewLayout = root
+        self.tailIndex = root.count()
+        root.addStretch(0)
         self.tabs.addTab(overview, "Overview")
         shelf = QWidget()
         sl = QVBoxLayout(shelf)
@@ -1411,6 +1432,9 @@ class AccountPage(QWidget):
         u = self.c.refreshUser()
         has = bool(u.account)
         self.tabs.setTabVisible(1, has)
+        self.historyLabel.setVisible(has)
+        self.overviewLayout.setStretch(self.tailIndex, 0 if has else 1)
+        self.info.setAlignment(Qt.AlignTop)
         if has:
             self.loadShelf()
         self.add.setVisible(has)
@@ -1494,6 +1518,7 @@ class AdminPage(QWidget):
         acc = QWidget()
         al = QVBoxLayout(acc)
         self.users = makeTable(["Username", "Type", "Status", "Balance", "Purchases", "Spent", "Warnings"], 0)
+        self.users.horizontalHeader().setMaximumSectionSize(520)
         al.addWidget(self.users, 1)
         row = QHBoxLayout()
         self.deposit = QDoubleSpinBox()
@@ -1510,7 +1535,7 @@ class AdminPage(QWidget):
 
         funds = QWidget()
         fl = QVBoxLayout(funds)
-        self.fundTable = makeTable(["Request", "Customer", "Amount", "Date"], 0)
+        self.fundTable = makeTable(["Request", "Customer", "Amount", "Date"], 1)
         fl.addWidget(self.fundTable, 1)
         frow = QHBoxLayout()
         approve = QPushButton("Approve selected")

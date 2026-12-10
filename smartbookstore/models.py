@@ -82,7 +82,7 @@ class Visitor(User):
 class Customer(User):
     type = RC
     level = 2
-    features = User.features | {"purchase", "cart", "history", "account", "read"}
+    features = (User.features - {"register"}) | {"purchase", "cart", "history", "account", "read"}
 
     def __init__(self, *args, balance=0.0, **kwargs):
         super().__init__(*args, **kwargs)
@@ -100,7 +100,7 @@ class VIPCustomer(Customer):
 class SuperUser(User):
     type = SU
     level = 4
-    features = User.features | {"admin", "history", "account", "read"}
+    features = (User.features - {"register"}) | {"admin", "history", "account", "read"}
 
 
 USER_TYPES = {VS: Visitor, RC: Customer, VC: VIPCustomer, SU: SuperUser}

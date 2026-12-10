@@ -1,3 +1,4 @@
+from datetime import datetime
 import re
 import shutil
 from pathlib import Path
@@ -157,6 +158,8 @@ class BookCatalog:
             raise BookstoreError("Year and price must be numbers.")
         if price <= 0:
             raise BookstoreError("Price must be above 0.")
+        if not 1 <= year <= datetime.now().year:
+            raise BookstoreError(f"Year must be between 1 and {datetime.now().year}.")
         if not allowDuplicate:
             for b in self.loadBooks():
                 if b.title.lower() == title.lower() and b.author.lower() == author.lower():

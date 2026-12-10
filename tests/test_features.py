@@ -444,3 +444,64 @@ class NoRepeatPurchase(unittest.TestCase):
         loginAs(self.c, "boss2")
         self.assertEqual(self.c.ownedBookIds(), set())
 
+
+
+class AuditFixes(unittest.TestCase):
+    def setUp(self):
+        self.c = newController()
+        makeCustomer(self.c, "boss", 0, "SU")
+        makeCustomer(self.c, "cust", 50)
+
+    def test_logged_in_users_cannot_register(self):
+        import numpy as np
+        pic = [np.full((5, 5), 3, dtype="uint8")]
+        for who in ("cust", "boss"):
+            loginAs(self.c, who)
+            with self.assertRaises(BookstoreError):
+                self.c.register("another1", faceImages=pic)
+
+    def test_year_is_validated(self):
+        loginAs(self.c, "boss")
+        for year in (0, -5, 99999):
+            with self.assertRaises(BookstoreError):
+                self.c.addBook(title=f"Y{year}", author="A", category="C", year=year, price=1)
+        self.c.addBook(title="Old", author="A", category="C", year=1600, price=1)
+
+    def test_chat_answers_catalog_questions_without_ollama(self):
+        loginAs(self.c, "cust")
+        self.assertIn("Bram Stoker", self.c.chat("who wrote Dracula").text)
+        self.assertIn("Dracula", self.c.chat("recommend a scary book").text)
+        self.assertIn("cheapest", self.c.chat("what is the cheapest book").text)
+        self.assertIn("Emma", self.c.chat("books by Jane Austen").text)
+        self.assertIn("Horror", self.c.chat("what categories do you have").text)
+        r = self.c.chat("who wrote Dracula")
+        self.assertEqual(r.source, "RAG")
+
+    def test_chat_still_refuses_unknown_books(self):
+        loginAs(self.c, "cust")
+        self.assertIn("could not find", self.c.chat("do you have Harry Potter").text)
+        self.assertIn("only help", self.c.chat("what is the capital of France").text)
+
+    def test_super_user_gets_no_customer_account_answers(self):
+        loginAs(self.c, "boss")
+        self.assertIn("no shopping account", self.c.chat("what is my balance").text)
+        self.assertIn("no shopping account", self.c.chat("how much have I saved").text)
+
+    def test_mood_uses_whole_words(self):
+        self.assertIsNone(self.c.mood.detectMood("I enjoy reading"))
+        self.assertEqual(self.c.mood.detectMood("I am so happy today"), "happy")
+
+    def test_mood_skips_owned_books(self):
+        loginAs(self.c, "cust")
+        picks = self.c.mood.suggest(self.c.user, "I want something spooky")
+        first = [b for b in self.c.catalog.loadBooks() if f"- {b.title} by" in picks][0]
+        buyBook(self.c, first.bookId)
+        again = self.c.mood.suggest(self.c.user, "I want something spooky")
+        self.assertNotIn(f"- {first.title} by", again)
+
+    def test_reloading_a_book_page_does_not_add_views(self):
+        book = self.c.catalog.loadBooks()[0]
+        self.c.openBook(book.bookId)
+        before = self.c.catalog.getBook(book.bookId).viewCount
+        self.c.openBook(book.bookId, countView=False)
+        self.assertEqual(self.c.catalog.getBook(book.bookId).viewCount, before)

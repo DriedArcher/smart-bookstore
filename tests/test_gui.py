@@ -250,6 +250,37 @@ class ReaderAndShelf(unittest.TestCase):
         win.openBook(other.bookId)
         self.assertFalse(page.addBtn.isHidden())
 
+    def test_book_already_in_cart_is_not_added_twice(self):
+        win = gui.MainWindow(self.c)
+        other = self.c.catalog.loadBooks()[4]
+        win.openBook(other.bookId)
+        page = win.pages["book"]
+        page.addToCart()
+        self.assertEqual(self.c.session.cart.quantityOf(other.bookId), 1)
+        self.assertFalse(page.addBtn.isEnabled())
+        self.assertEqual(page.addBtn.text(), "In your cart")
+
+    def test_book_page_shows_stock(self):
+        other = self.c.catalog.loadBooks()[5]
+        self.c.orders.inventory.setStock(other.bookId, 3)
+        win = gui.MainWindow(self.c)
+        win.openBook(other.bookId)
+        page = win.pages["book"]
+        self.assertIn("Only 3 left", page.stockNote.text())
+        self.c.orders.inventory.setStock(other.bookId, 0)
+        win.openBook(other.bookId)
+        self.assertFalse(page.addBtn.isEnabled())
+        self.assertEqual(page.addBtn.text(), "Out of stock")
+
+    def test_super_user_account_page_has_no_order_history(self):
+        makeCustomer(self.c, "boss", 0, "SU")
+        loginAs(self.c, "boss")
+        win = gui.MainWindow(self.c)
+        win.go("account")
+        page = win.pages["account"]
+        self.assertTrue(page.historyLabel.isHidden())
+        self.assertTrue(page.table.isHidden())
+
     def test_quote_button_on_browse_for_visitors(self):
         self.c.logout()
         win = gui.MainWindow(self.c)

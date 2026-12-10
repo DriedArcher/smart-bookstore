@@ -133,7 +133,7 @@ class MoodAdvisor:
             if label in MOODS:
                 return label
         for mood, words in MOODS.items():
-            if any(w in t for w in words):
+            if any(re.search(rf"\b{re.escape(w)}\b", t) for w in words):
                 return mood
         return None
 
@@ -142,9 +142,10 @@ class MoodAdvisor:
         if mood is None:
             return "Tell me a bit more about how you feel or what you want to read."
         books = self.catalog.booksInCategories(MOOD_CATEGORIES[mood])
-        books = [b for b in books if b.listStatus != "NO_ORDER"]
+        skip = set(self.recommender.orders.purchasedBookIds(user.userId)) if user.type in (RC, VC) else set()
+        books = [b for b in books if b.listStatus != "NO_ORDER" and b.bookId not in skip]
         if not books:
-            books = self.recommender.globalTop(3)
+            books = [b for b in self.recommender.globalTop(6) if b.bookId not in skip][:3]
         lines = [f"For a {mood} mood, try:"]
         for b in books[:3]:
             rating = f", rated {b.avgRating:.1f}/5" if b.ratingCount else ""
@@ -152,6 +153,127 @@ class MoodAdvisor:
             lines.append(f"- {b.title} by {b.author} ({b.category}{rating}). {first}." if first else
                          f"- {b.title} by {b.author} ({b.category}{rating}).")
         return "\n".join(lines)
+
+
+CATEGORY_WORDS = {
+    "Horror": ["horror", "scary", "spooky", "creepy", "gothic", "ghost", "vampire", "monster"],
+    "Mystery": ["mystery", "mysteries", "detective", "crime", "whodunit", "sleuth"],
+    "Science Fiction": ["science fiction", "sci-fi", "scifi", "sci fi", "futuristic", "aliens"],
+    "Romance": ["romance", "romantic", "love story"],
+    "Poetry": ["poetry", "poem", "poems", "poet"],
+    "History": ["history", "historical"],
+    "Humor": ["humor", "humour", "funny", "comedy", "comic", "lighthearted", "light hearted", "light"],
+    "Adventure": ["adventure", "adventures", "exciting", "journey"],
+    "Philosophy": ["philosophy", "philosophical"],
+    "Science": ["science", "scientific"],
+    "Literature": ["literature", "classic", "classics", "literary"],
+}
+ASKING = re.compile(r"\b(recommend|suggest|something|any|good|want|looking|like|enjoy|love|read|book|books|novel|"
+                    r"novels|best|top|got|have|show|list|give)\b")
+WROTE = re.compile(r"\b(who wrote|who authored|who is the author|author of|written by|writer of|who penned)\b")
+BY = re.compile(r"\b(by|books|book|novels|works|wrote|written|titles|anything|author)\b")
+CHEAP = re.compile(r"\b(cheapest|least expensive|lowest price|most affordable)\b")
+PRICEY = re.compile(r"\b(most expensive|priciest|highest price|costliest)\b")
+BEST = re.compile(r"\b(best rated|highest rated|top rated|best reviewed)\b")
+CATS = re.compile(r"\b(categories|genres)\b")
+COUNT = re.compile(r"\bhow many (books|titles)\b")
+FILLER = set("the a an of and in".split())
+
+
+def norm(text):
+    return " ".join(re.findall(r"[a-z0-9]+", str(text).lower().replace("'", "")))
+
+
+class CatalogQA:
+    def __init__(self, catalog, orders):
+        self.catalog = catalog
+        self.orders = orders
+
+    def owned(self, user):
+        if user.type in (RC, VC):
+            return set(self.orders.purchasedBookIds(user.userId))
+        return set()
+
+    def findBook(self, t, books):
+        for b in sorted(books, key=lambda b: -len(b.title)):
+            title = norm(b.title)
+            short = norm(b.title.split(":")[0])
+            for cand in {title, short, re.sub(r"^the ", "", short)}:
+                if cand and re.search(rf"\b{re.escape(cand)}\b", t):
+                    return b
+        words = set(t.split())
+        for b in books:
+            sig = [w for w in norm(b.title).split() if w not in FILLER and len(w) > 2]
+            if len(sig) >= 2 and all(w in words for w in sig):
+                return b
+        return None
+
+    def findAuthor(self, t, books):
+        words = set(t.split())
+        hits = []
+        for b in books:
+            name = norm(b.author)
+            parts = name.split()
+            if re.search(rf"\b{re.escape(name)}\b", t) or (parts and len(parts[-1]) > 3 and parts[-1] in words):
+                hits.append(b)
+        return hits
+
+    def category(self, t):
+        best, size = None, 0
+        for cat, words in CATEGORY_WORDS.items():
+            for w in words:
+                if re.search(rf"\b{re.escape(w)}\b", t) and len(w) > size:
+                    best, size = cat, len(w)
+        return best
+
+    def line(self, b):
+        first = b.description.split(".")[0].strip()
+        rating = f", rated {b.avgRating:.1f}/5" if b.ratingCount else ""
+        return f"- {b.title} by {b.author} ({b.category}, ${b.price:.2f}{rating}). {first}." if first else \
+            f"- {b.title} by {b.author} ({b.category}, ${b.price:.2f}{rating})."
+
+    def answer(self, user, text):
+        t = norm(text)
+        if not t:
+            return None
+        books = self.catalog.loadBooks()
+        if not books:
+            return None
+        book = self.findBook(t, books)
+        if WROTE.search(t) and book:
+            return f"{book.title} was written by {book.author} and published in {book.year}."
+        if CHEAP.search(t) or PRICEY.search(t):
+            pick = min(books, key=lambda b: (b.price, b.title)) if CHEAP.search(t) else \
+                max(books, key=lambda b: (b.price, b.title))
+            word = "cheapest" if CHEAP.search(t) else "most expensive"
+            return f"The {word} book we carry is {pick.title} by {pick.author} at ${pick.price:.2f}."
+        if BEST.search(t):
+            rated = [b for b in books if b.ratingCount]
+            if not rated:
+                return "No book has been rated yet."
+            pick = max(rated, key=lambda b: (b.avgRating, b.ratingCount, b.title))
+            return f"The best rated book is {pick.title} by {pick.author}, {pick.avgRating:.1f}/5 from {pick.ratingCount} rating(s)."
+        if COUNT.search(t):
+            return f"We carry {len(books)} books."
+        if CATS.search(t) and re.search(r"\b(what|which|list|show|have|carry|do you)\b", t):
+            counts = {}
+            for b in books:
+                counts[b.category] = counts.get(b.category, 0) + 1
+            return "We carry these categories: " + ", ".join(f"{c} ({n})" for c, n in sorted(counts.items())) + "."
+        if not book:
+            authored = self.findAuthor(t, books)
+            if authored and BY.search(t):
+                name = authored[0].author
+                titles = sorted({b.title for b in authored})
+                return f"Books by {name} in our catalog: " + ", ".join(titles) + "."
+        cat = self.category(t)
+        if cat and not book and ASKING.search(t):
+            skip = self.owned(user)
+            picks = [b for b in self.catalog.booksInCategories([cat]) if b.bookId not in skip and b.listStatus != "NO_ORDER"]
+            if not picks:
+                return f"You already own every {cat} book we carry."
+            return f"Top {cat} picks:\n" + "\n".join(self.line(b) for b in picks[:3])
+        return None
 
 
 class ChatReply:
@@ -169,6 +291,7 @@ class ChatService:
         self.llm = llm
         self.finance = finance
         self.mood = mood
+        self.qa = CatalogQA(catalog, orders)
 
     def classifyIntent(self, text):
         t = text.lower()
@@ -227,11 +350,15 @@ class ChatService:
         return self.llm.ask(self.catalogPrompt(text)) + "\n[answered by the LLM]", "LLM"
 
     def accountAnswer(self, user):
+        if user.type == SU:
+            return "You are signed in as the super user. The super user has no shopping account or balance."
         u = self.users.getUser(user.userId)
         return (f"Balance: ${u.balance():.2f}. Purchases: {u.purchaseCount}. Total spent: ${u.totalSpent:.2f}. "
                 f"Warnings: {u.warningCount}. Status: {u.status}. Type: {u.type}.")
 
     def savingsAnswer(self, user):
+        if user.type == SU:
+            return "The super user has no shopping account. Ask for the revenue report to see the VIP discounts given."
         total = 0.0
         for o in FileStore.readLines(ORDERS):
             if o[1] == str(user.userId) and o[6] == PAID:
@@ -262,5 +389,8 @@ class ChatService:
             return ChatReply(self.savingsAnswer(user), "RULE")
         if intent == "mood":
             return ChatReply(self.mood.suggest(user, text), "RULE")
+        local = self.qa.answer(user, text)
+        if local:
+            return ChatReply(local + "\n[answered via RAG from the store catalog]", "RAG")
         answer, source = self.routeToRagOrLlm(text)
         return ChatReply(answer, source)
