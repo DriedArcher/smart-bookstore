@@ -1321,10 +1321,11 @@ class CartPage(QWidget):
         self.bal.setStyleSheet("color:#b3261e;font-weight:600;" if short else "")
         self.checkoutBtn.setEnabled(bool(cart.items))
 
-    def remove(self):
-        bid = selectedId(self.table)
-        if bid is not None:
+   def remove(self):
+        ids = selectedIds(self.table)
+        for bid in ids:
             self.c.removeFromCart(bid)
+        if ids:
             self.win.updateNav()
             self.refresh()
 
