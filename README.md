@@ -7,9 +7,11 @@ Local desktop app: AI-enabled multimodal bookstore. Python + PySide6, text-file 
 pip install -r requirements.txt
 ollama pull llama3.2
 ollama serve
+python -m smartbookstore.fetch_texts   # one time: book texts for the reader and quote search
 python -m smartbookstore
 ```
 - `ultralytics` is optional (only for the experimental YOLO face backend): `pip install ultralytics`.
+- Cover images are bundled; `python -m smartbookstore.fetch_covers` is optional and only refreshes them.
 - Without Ollama running, RAG answers still work; LLM fallback replies that the model is offline.
 - First launch seeds 35 books and shows "Create super user": enroll the owner's face and/or voice.
 
