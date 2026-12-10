@@ -5,3 +5,4 @@ scipy
 Pillow
 sounddevice
 certifi
+sentence-transformers

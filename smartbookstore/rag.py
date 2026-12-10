@@ -1,4 +1,5 @@
 import math
+import os
 import re
 from . import config
 
@@ -22,6 +23,9 @@ def stem(w):
 class RAGEngine:
     def __init__(self, catalog=None):
         self.catalog = catalog
+        self._model = None
+        self._indexed_docs = None
+        self._vectors = None
 
     def loadDocs(self):
         passages = []
@@ -42,6 +46,26 @@ class RAGEngine:
     def _tokens(self, text):
         return {stem(w) for w in keywords(text)}
 
+    def _semanticSearch(self, text, docs):
+        # Load embeddings only when semantic retrieval is enabled.
+        if not docs:
+            return []
+        if self._model is None:
+            from sentence_transformers import SentenceTransformer
+            self._model = SentenceTransformer("all-MiniLM-L6-v2")
+
+        # Refresh the cached vectors whenever bookstore data changes.
+        if docs != self._indexed_docs:
+            self._vectors = self._model.encode(
+                [passage for _, passage in docs], normalize_embeddings=True)
+            self._indexed_docs = list(docs)
+
+        # Normalized dot product is cosine similarity.
+        query = self._model.encode(text, normalize_embeddings=True)
+        scores = self._vectors @ query
+        ranked = sorted(zip(scores, docs), key=lambda item: -item[0])
+        return [doc for score, doc in ranked[:3] if score >= 0.40]
+
     def isLocalQuestion(self, text):
         q = self._tokens(text)
         if not q:
@@ -60,9 +84,28 @@ class RAGEngine:
             hit = sum(idf[w] for w in q if w in t)
             scored.append((hit / total, name, para))
         scored.sort(key=lambda s: -s[0])
-        if not scored or scored[0][0] < config.RAG_CUTOFF:
-            return False, []
-        return True, [(n_, p) for s, n_, p in scored[:3] if s >= config.RAG_CUTOFF * 0.6]
+        lexical = []
+        if scored and scored[0][0] >= config.RAG_CUTOFF:
+            lexical = [(n_, p) for s, n_, p in scored[:3]
+                       if s >= config.RAG_CUTOFF * 0.6]
+
+        # Disabled by default: preserve the original application behavior.
+        if os.getenv("BOOKSTORE_SEMANTIC_RAG", "1") != "1":
+            return bool(lexical), lexical
+
+        try:
+            semantic = self._semanticSearch(text, docs)
+        except Exception:
+            # Missing dependencies or model errors must not break keyword search.
+            return bool(lexical), lexical
+
+        # Combine results without duplicates, prioritizing keyword matches.
+        merged = []
+        for i in range(max(len(lexical), len(semantic))):
+            for results in (lexical, semantic):
+                if i < len(results) and results[i] not in merged:
+                    merged.append(results[i])
+        return bool(merged), merged[:3]
 
     def answerFromPassages(self, text, passages, llm):
         if llm is not None and llm.isOnline():

@@ -340,7 +340,7 @@ class ChatService:
         isLocal, passages = self.rag.isLocalQuestion(text)
         if isLocal:
             ans = self.rag.answerFromPassages(text, passages, self.llm)
-            return ans + "\n[answered via RAG from local store files]", "RAG"
+            return ans + "\n[Powered by Smart Bookstore RAG]", "RAG"
         if AVAILABILITY.search(text):
             return NOT_CARRIED, "RULE"
         if not self.inScope(text):
@@ -391,6 +391,6 @@ class ChatService:
             return ChatReply(self.mood.suggest(user, text), "RULE")
         local = self.qa.answer(user, text)
         if local:
-            return ChatReply(local + "\n[answered via RAG from the store catalog]", "RAG")
+            return ChatReply(local + "\n[Powered by Smart Bookstore RAG]", "RAG")
         answer, source = self.routeToRagOrLlm(text)
         return ChatReply(answer, source)

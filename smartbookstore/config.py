@@ -35,7 +35,7 @@ IMAGE_SIM_CUTOFF = 0.4
 
 RAG_CUTOFF = 0.5
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2:3b")
 LLM_TIMEOUT = 90
 
 
