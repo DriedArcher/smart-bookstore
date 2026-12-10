@@ -135,6 +135,7 @@ class CartRules(unittest.TestCase):
         with self.assertRaises(BookstoreError):
             self.c.setCartQuantity(2, 1)
 
+
     def test_cannot_add_more_than_stock(self):
         self.c.orders.inventory.setStock(1, 3)
         self.c.addToCart(1, 2)
@@ -154,6 +155,12 @@ class CartRules(unittest.TestCase):
         self.assertEqual(self.c.orders.inventory.getStock(1), 20)
         with self.assertRaises(BookstoreError):
             self.c.addToCart(1, 21)
+
+    def test_invalid_book_id(self):
+        with self.assertRaises(BookstoreError):
+            self.c.addToCart(9999, 1)
+        with self.assertRaises(BookstoreError):
+            self.c.setCartQuantity(9999, 1)
 
 
 class CheckoutStockRules(unittest.TestCase):
