@@ -20,9 +20,9 @@ python -m smartbookstore
 | Type | Can do |
 |---|---|
 | VS visitor | browse, search, top-3 popular, chat (general/store) |
-| RC customer | + cart, checkout, balance, comments/ratings, personal top-3, chat (account) |
+| RC customer | + cart, checkout, balance, fund requests, in-app reader (purchased books only), name-that-quote search, comments/ratings, personal top-3, chat (account) |
 | VC VIP | + 10% discount, chat (savings) |
-| SU super user | add books, taboo words, reopen accounts, book lists, finance chat/report |
+| SU super user | approve/reject fund requests, add books, taboo words, reopen accounts, book lists, finance chat/report |
 
 ## Rules implemented
 - Start balance $15; checkout over balance cancels the order, fines $1; negative balance suspends until SU deposits a positive amount.
